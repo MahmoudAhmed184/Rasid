@@ -179,7 +179,16 @@ function mergeDefinedJobDetails(
     }
 
     const definedDetails = Object.fromEntries(
-        Object.entries(details).filter(([, value]) => value !== undefined)
+        Object.entries(details).filter(([key, value]) => {
+            if (value === undefined) {
+                return false;
+            }
+            if (typeof value === 'string' && value.trim() === '') {
+                const existing = job[key as keyof JobRecord];
+                return typeof existing !== 'string' || existing.trim() === '';
+            }
+            return true;
+        })
     ) as Partial<JobRecord>;
 
     return {
@@ -205,10 +214,17 @@ export async function fetchPlatformFeedJobsResult(
         };
     }
 
-    return {
-        kind: 'success',
-        jobs: await monitoring.parseListingHtml(result.html),
-    };
+    try {
+        return {
+            kind: 'success',
+            jobs: await monitoring.parseListingHtml(result.html),
+        };
+    } catch (error) {
+        return {
+            kind: 'error',
+            reason: sanitizeFetchError(error, options?.timeoutMs),
+        };
+    }
 }
 
 export async function hydratePlatformJob(
@@ -222,7 +238,12 @@ export async function hydratePlatformJob(
         return { ...job };
     }
 
-    return mergeDefinedJobDetails(job, await monitoring.parseProjectHtml(result.html));
+    try {
+        return mergeDefinedJobDetails(job, await monitoring.parseProjectHtml(result.html));
+    } catch (error) {
+        console.warn('[monitoring] project HTML parse failed:', error);
+        return { ...job };
+    }
 }
 
 export async function debugFetchMonitoringSource(monitoring: PlatformMonitoringAdapter): Promise<{
