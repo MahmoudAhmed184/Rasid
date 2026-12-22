@@ -299,6 +299,32 @@ describe('offscreen task protocol', () => {
         expect(createDocument).toHaveBeenCalledTimes(1);
     });
 
+    it('recovers when Chrome createDocument rejects due to a concurrent offscreen document creation', async () => {
+        const getContexts = vi
+            .fn()
+            .mockResolvedValueOnce([])
+            .mockResolvedValueOnce([{ documentUrl: 'chrome-extension://test/offscreen.html' }]);
+        const createDocument = vi.fn(async () => {
+            throw new Error('Only a single offscreen document may be created.');
+        });
+
+        Object.defineProperty(globalThis, 'chrome', {
+            configurable: true,
+            value: {
+                runtime: { getContexts },
+                offscreen: { createDocument },
+            },
+        });
+
+        const manager = createOffscreenManager({
+            mode: 'document',
+            documentPath,
+        });
+
+        await expect(manager.bootstrap()).resolves.toBeUndefined();
+        expect(createDocument).toHaveBeenCalledTimes(1);
+    });
+
     it('dispatches raw task envelopes to the correct handler', () => {
         const handlers: OffscreenTaskHandlerMap = {
             'audio.play-notification': () => ({ success: true }),

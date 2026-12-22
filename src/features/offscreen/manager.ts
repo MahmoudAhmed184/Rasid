@@ -376,6 +376,12 @@ export function createOffscreenManager(options: CreateOffscreenManagerOptions): 
                     justification:
                         'Rasid uses an MV3 offscreen document for audio playback, generated ZIP downloads, and platform HTML parsing while the service worker remains suspendable.',
                 })
+                .catch(async (error) => {
+                    if (await hasChromeOffscreenDocument()) {
+                        return;
+                    }
+                    throw error;
+                })
                 .finally(() => {
                     creatingDocument = null;
                 });
