@@ -3,8 +3,7 @@ import { getDefaultFetch, type FetchLike } from '../provider-adapter';
 import {
     ensureOutput,
     extractOpenAiOutput,
-    fetchWithTimeout,
-    parseJsonResponse,
+    fetchJsonWithTimeout,
     withoutUndefined,
 } from './shared';
 
@@ -12,7 +11,7 @@ export function createOpenAiAdapter(fetchImpl: FetchLike = getDefaultFetch()): A
     return {
         id: 'openai',
         async generate(request) {
-            const response = await fetchWithTimeout(
+            const payload = await fetchJsonWithTimeout(
                 'openai',
                 fetchImpl,
                 'https://api.openai.com/v1/responses',
@@ -34,8 +33,6 @@ export function createOpenAiAdapter(fetchImpl: FetchLike = getDefaultFetch()): A
                     ),
                 }
             );
-
-            const payload = await parseJsonResponse('openai', response);
 
             return {
                 output: ensureOutput('openai', extractOpenAiOutput(payload)),

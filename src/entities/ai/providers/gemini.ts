@@ -3,8 +3,7 @@ import { getDefaultFetch, type FetchLike } from '../provider-adapter';
 import {
     ensureOutput,
     extractGeminiOutput,
-    fetchWithTimeout,
-    parseJsonResponse,
+    fetchJsonWithTimeout,
     withoutUndefined,
 } from './shared';
 
@@ -12,7 +11,7 @@ export function createGeminiAdapter(fetchImpl: FetchLike = getDefaultFetch()): A
     return {
         id: 'gemini',
         async generate(request) {
-            const response = await fetchWithTimeout(
+            const payload = await fetchJsonWithTimeout(
                 'gemini',
                 fetchImpl,
                 `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
@@ -45,8 +44,6 @@ export function createGeminiAdapter(fetchImpl: FetchLike = getDefaultFetch()): A
                     ),
                 }
             );
-
-            const payload = await parseJsonResponse('gemini', response);
 
             return {
                 output: ensureOutput('gemini', extractGeminiOutput(payload)),

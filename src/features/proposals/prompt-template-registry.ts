@@ -6,12 +6,17 @@ function cleanText(value: unknown): string {
     return typeof value === 'string' ? value.trim() : '';
 }
 
+function sanitizeUntrustedDelimiters(value: string): string {
+    return value.replace(/\[\[(?:BEGIN|END)_UNTRUSTED_[A-Z0-9_]+\]\]/gi, '[redacted-marker]');
+}
+
 function wrapUntrustedField(field: AiPromptVariable, value: string): string {
     if (!value) {
         return '';
     }
 
-    return `[[BEGIN_UNTRUSTED_${field.toUpperCase()}]]\n${value}\n[[END_UNTRUSTED_${field.toUpperCase()}]]`;
+    const sanitizedValue = sanitizeUntrustedDelimiters(value);
+    return `[[BEGIN_UNTRUSTED_${field.toUpperCase()}]]\n${sanitizedValue}\n[[END_UNTRUSTED_${field.toUpperCase()}]]`;
 }
 
 function joinTags(tags: AiRequestContext['tags']): string {
@@ -40,10 +45,10 @@ function joinAttachments(attachments: AiRequestContext['attachments']): string {
 }
 
 function interpolate(template: string, values: Record<string, string>): string {
-    return template.replace(
-        /\{([a-z0-9_]+)\}/gi,
-        (_, key: string) => values[key.toLowerCase()] ?? ''
-    );
+    return template.replace(/\{([a-z0-9_]+)\}/gi, (_, key: string) => {
+        const lowerKey = key.toLowerCase();
+        return Object.hasOwn(values, lowerKey) ? values[lowerKey] : '';
+    });
 }
 
 function buildPromptVariables(context: AiRequestContext): Record<AiPromptVariable, string> {
@@ -81,7 +86,8 @@ export function renderPromptTemplate(
     context: AiRequestContext
 ): NormalizedAiPrompt {
     const variables = buildPromptVariables(context);
-    const system = interpolate(template.system ?? '', variables).trim();
+    // Keep trusted system instructions isolated from untrusted webpage variables.
+    const system = cleanText(template.system);
     const user = interpolate(template.user, variables).trim();
 
     return {
