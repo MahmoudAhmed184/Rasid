@@ -77,7 +77,7 @@ export function t(key: string, params?: TranslationParams): string {
 
     if (params) {
         for (const [paramKey, paramValue] of Object.entries(params)) {
-            text = text.replace(new RegExp(`\\{${paramKey}\\}`, 'g'), String(paramValue));
+            text = text.replace(new RegExp(`\\{${paramKey}\\}`, 'g'), () => String(paramValue));
         }
     }
 

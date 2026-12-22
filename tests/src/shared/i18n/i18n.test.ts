@@ -49,9 +49,12 @@ describe('i18n translation system', () => {
         expect(getLocale()).toBe('en-US');
     });
 
-    it('replaces parameter placeholders correctly', () => {
+    it('replaces parameter placeholders correctly without corrupting dollar replacement patterns', () => {
         setLanguage('en');
         expect(t('notification.new_project', { title: 'Web App' })).toBe('New Project: Web App');
+        expect(t('notification.budget_label', { budget: '$500 - $$1000 ($&)' })).toBe(
+            'Budget: $500 - $$1000 ($&)'
+        );
 
         setLanguage('ar');
         expect(t('notification.new_project', { title: 'تطبيق ويب' })).toBe('مشروع جديد: تطبيق ويب');

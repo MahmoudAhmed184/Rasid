@@ -262,3 +262,17 @@
 .fa-redo::before {
     content: '\21BA';
 }
+
+.fa-globe::before {
+    content: '\1F310';
+    font-size: 0.85em;
+}
+
+.fa-shield-alt::before {
+    content: '\1F6E1';
+    font-size: 0.85em;
+}
+
+.fa-external-link-alt::before {
+    content: '\2197';
+}
