@@ -382,7 +382,8 @@ describe('SignalR manager', () => {
         });
     });
 
-    it('runs polling fallback for job and health alarms when SignalR is already in backoff', async () => {
+    it('respects active backoff during job and health alarms and recovers when suspended or due', async () => {
+        let currentTime = new Date('2026-05-22T12:00:00.000Z');
         const storage = createStorage(DEFAULT_SETTINGS, {
             status: 'backoff',
             instanceId: null,
@@ -401,26 +402,21 @@ describe('SignalR manager', () => {
             storage: storage as unknown as ExtensionStorage,
             onJobsReceived: async () => undefined,
             onPollingFallback,
-            now: () => new Date('2026-05-22T12:00:00.000Z'),
+            now: () => currentTime,
         });
 
         await expect(manager.handleAlarm(createAlarm('jobs:poll'))).resolves.toBe(true);
         expect(onPollingFallback).toHaveBeenCalledWith('jobs-poll-alarm');
         expect(signalrMock.HubConnectionBuilder).not.toHaveBeenCalled();
 
+        // While still inside backoff window, signalr:health must not wipe backoff or reconnect early
         await expect(manager.handleAlarm(createAlarm('signalr:health'))).resolves.toBe(true);
-        expect(onPollingFallback).toHaveBeenCalledWith('signalr-health-no-connection');
-        expect(storage.setSignalRState.mock.calls.map(([state]) => state.status)).toContain(
-            'suspended'
-        );
-        expect(
-            storage.setSignalRState.mock.calls.some(([state]) => {
-                return (
-                    state.status === 'suspended' &&
-                    state.lastDisconnectReason === 'signalr-health-no-connection'
-                );
-            })
-        ).toBe(true);
+        expect(signalrMock.HubConnectionBuilder).not.toHaveBeenCalled();
+        expect(storage.setSignalRState).not.toHaveBeenCalled();
+
+        // Once backoff window elapses, signalr:health recovers and reconnects
+        currentTime = new Date('2026-05-22T12:10:01.000Z');
+        await expect(manager.handleAlarm(createAlarm('signalr:health'))).resolves.toBe(true);
         expect(storage.setSignalRState.mock.calls.at(-1)?.[0]).toMatchObject({
             status: 'connected',
         });

@@ -135,14 +135,20 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
         await applySignalRTransition(currentSignalR, event);
     }
 
-    async function refreshLeaseFromEvent(serverUrl: string): Promise<void> {
+    async function refreshLeaseFromEvent(
+        boundConnection: HubConnection,
+        serverUrl: string
+    ): Promise<void> {
         const currentSignalR = (await options.storage.getRuntimeState()).signalr;
+        if (connection !== boundConnection) {
+            return;
+        }
         const eventTime = now();
 
         await applySignalRTransition(currentSignalR, {
             type: 'REFRESH_LEASE',
             serverUrl,
-            connectionId: connection?.connectionId ?? null,
+            connectionId: boundConnection.connectionId ?? null,
             eventAt: eventTime.toISOString(),
             leaseExpiresAt: new Date(eventTime.getTime() + SIGNALR_LEASE_WINDOW_MS).toISOString(),
         });
@@ -244,9 +250,13 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
         }
 
         try {
-            await refreshLeaseFromEvent(serverUrl);
+            await refreshLeaseFromEvent(boundConnection, serverUrl);
         } catch (error) {
             logger.error('SignalR lease refresh failed:', error);
+        }
+
+        if (connection !== boundConnection) {
+            return;
         }
 
         try {
@@ -286,6 +296,10 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
         });
 
         boundConnection.on('AdminMessageReceived', (payload: unknown) => {
+            if (connection !== boundConnection) {
+                return;
+            }
+
             if (!isAdminMessagePayload(payload)) {
                 logger.warn('[signalr] received invalid AdminMessageReceived payload', payload);
                 return;
@@ -313,6 +327,14 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
         });
     }
 
+    function isManuallyDisconnected(signalr: SignalRState): boolean {
+        return (
+            signalr.status === 'polling' &&
+            signalr.nextReconnectAt === null &&
+            Boolean(signalr.lastDisconnectReason?.startsWith('manual'))
+        );
+    }
+
     async function connectLiveTransport(reason: string): Promise<void> {
         const settings = await options.storage.getSettings();
 
@@ -321,6 +343,12 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
         }
 
         const runtime = await options.storage.getRuntimeState();
+        const isManualOrSettingsReason =
+            reason.startsWith('manual') || reason === 'settings-updated';
+
+        if (!isManualOrSettingsReason && isManuallyDisconnected(runtime.signalr)) {
+            return;
+        }
 
         if (!reason.startsWith('manual') && !isDue(runtime.signalr.nextReconnectAt, now())) {
             return;
@@ -338,7 +366,8 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
         const safeServerUrl = redactSignalRUrl(serverUrl);
         const revision = connectionRevision + 1;
 
-        connectPromise = (async () => {
+        let currentConnectPromise: Promise<void> | null = null;
+        currentConnectPromise = (async () => {
             connectionRevision = revision;
 
             const nextConnection = new HubConnectionBuilder()
@@ -380,9 +409,22 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
                     return;
                 }
 
+                const latestSignalR = (await options.storage.getRuntimeState()).signalr;
+                if (revision !== connectionRevision) {
+                    intentionallyClosing.add(nextConnection);
+
+                    try {
+                        await nextConnection.stop();
+                    } finally {
+                        intentionallyClosing.delete(nextConnection);
+                    }
+
+                    return;
+                }
+
                 connection = nextConnection;
                 const connectedAt = now();
-                await applySignalRTransition((await options.storage.getRuntimeState()).signalr, {
+                await applySignalRTransition(latestSignalR, {
                     type: 'ENTER_CONNECTED',
                     serverUrl,
                     connectionId: nextConnection.connectionId ?? null,
@@ -414,11 +456,14 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
                     intentionallyClosing.delete(nextConnection);
                 }
             } finally {
-                connectPromise = null;
+                if (connectPromise === currentConnectPromise) {
+                    connectPromise = null;
+                }
             }
         })();
 
-        return connectPromise;
+        connectPromise = currentConnectPromise;
+        return currentConnectPromise;
     }
 
     async function ensureDisabledState(reason: string): Promise<void> {
@@ -434,7 +479,10 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
         });
     }
 
-    async function bootstrap(reason = 'worker-start'): Promise<void> {
+    async function bootstrapInternal(
+        reason = 'worker-start',
+        bootstrapOptions: { readonly skipConnect?: boolean } = {}
+    ): Promise<void> {
         if (!bootstrapPromise) {
             bootstrapPromise = (async () => {
                 await options.storage.ensureDefaults();
@@ -449,6 +497,10 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
 
                 if (desiredTransport === 'polling') {
                     await ensurePollingMode('polling-mode-configured');
+                    return;
+                }
+
+                if (bootstrapOptions.skipConnect) {
                     return;
                 }
 
@@ -467,6 +519,10 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
         }
 
         return bootstrapPromise;
+    }
+
+    async function bootstrap(reason = 'worker-start'): Promise<void> {
+        return bootstrapInternal(reason);
     }
 
     async function handleJobPollingAlarm(): Promise<void> {
@@ -495,9 +551,24 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
             return;
         }
 
+        const signalr = snapshot.runtime.signalr;
+
+        // Respect manual disconnects and scheduled backoff windows instead of wiping nextReconnectAt.
+        if (isManuallyDisconnected(signalr)) {
+            return;
+        }
+
+        if (
+            (signalr.status === 'backoff' || signalr.status === 'polling') &&
+            signalr.nextReconnectAt !== null &&
+            !isDue(signalr.nextReconnectAt, now())
+        ) {
+            return;
+        }
+
         const leaseExpired =
-            snapshot.runtime.signalr.leaseExpiresAt !== null &&
-            Date.parse(snapshot.runtime.signalr.leaseExpiresAt) <= now().getTime();
+            signalr.leaseExpiresAt !== null &&
+            Date.parse(signalr.leaseExpiresAt) <= now().getTime();
 
         if (leaseExpired) {
             await stopConnection({
@@ -518,6 +589,8 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
             await applySignalRTransition(currentSignalR, {
                 type: 'ENTER_SUSPENDED',
                 reason: 'signalr-health-no-connection',
+                reconnectAttempt: currentSignalR.reconnectAttempt,
+                nextReconnectAt: currentSignalR.nextReconnectAt,
             });
             await options.onPollingFallback('signalr-health-no-connection');
             await connectLiveTransport('signalr-health-alarm');
@@ -546,7 +619,9 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
     }
 
     async function handleAlarm(alarm: Browser.alarms.Alarm): Promise<boolean> {
-        await bootstrap(`alarm:${alarm.name}`);
+        await bootstrapInternal(`alarm:${alarm.name}`, {
+            skipConnect: alarm.name === ALARM_NAMES.signalrLease,
+        });
 
         switch (alarm.name) {
             case ALARM_NAMES.jobPolling:
@@ -568,6 +643,7 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
 
     async function reconnect(reason = 'manual-reconnect'): Promise<void> {
         await stopConnection({ type: 'ENTER_IDLE', reason });
+        connectPromise = null;
         await connectLiveTransport(reason);
     }
 

@@ -27,4 +27,31 @@ describe('SignalR alarm effects', () => {
             delayInMinutes: 1,
         });
     });
+
+    it('does not recreate a periodic alarm when an existing alarm already has the same period', async () => {
+        await fakeBrowser.alarms.create('jobs:poll', { periodInMinutes: 5 });
+        const createAlarm = vi.spyOn(fakeBrowser.alarms, 'create');
+        createAlarm.mockClear();
+
+        await executeSignalREffects([
+            {
+                kind: 'schedule-alarm',
+                name: 'jobs:poll',
+                periodInMinutes: 5,
+            },
+        ]);
+
+        expect(createAlarm).not.toHaveBeenCalled();
+
+        await executeSignalREffects([
+            {
+                kind: 'schedule-alarm',
+                name: 'jobs:poll',
+                periodInMinutes: 10,
+            },
+        ]);
+
+        expect(createAlarm).toHaveBeenCalledOnce();
+        expect(createAlarm).toHaveBeenCalledWith('jobs:poll', { periodInMinutes: 10 });
+    });
 });
