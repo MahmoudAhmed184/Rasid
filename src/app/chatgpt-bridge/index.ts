@@ -281,8 +281,31 @@ function writePromptToEditable(inputField: HTMLElement, prompt: string): void {
         inserted = false;
     }
 
+    const InputEventConstructor =
+        typeof window.InputEvent === 'function'
+            ? window.InputEvent
+            : typeof InputEvent === 'function'
+              ? InputEvent
+              : null;
+
     const currentText = getEditorText(inputField);
-    if (!inserted || !currentText.trim()) {
+    const usedFallback = !inserted || !currentText.trim();
+    if (usedFallback) {
+        if (InputEventConstructor) {
+            try {
+                inputField.dispatchEvent(
+                    new InputEventConstructor('beforeinput', {
+                        bubbles: true,
+                        cancelable: true,
+                        inputType: 'insertText',
+                        data: prompt,
+                    })
+                );
+            } catch {
+                // Ignore fallback event error
+            }
+        }
+
         const paragraph = document.createElement('p');
         const lines = prompt.split('\n');
 
@@ -309,27 +332,7 @@ function writePromptToEditable(inputField: HTMLElement, prompt: string): void {
         // Ignore selection error
     }
 
-    const InputEventConstructor =
-        typeof window.InputEvent === 'function'
-            ? window.InputEvent
-            : typeof InputEvent === 'function'
-              ? InputEvent
-              : null;
-
     if (InputEventConstructor) {
-        try {
-            inputField.dispatchEvent(
-                new InputEventConstructor('beforeinput', {
-                    bubbles: true,
-                    cancelable: true,
-                    inputType: 'insertText',
-                    data: prompt,
-                })
-            );
-        } catch {
-            // Ignore fallback event error
-        }
-
         try {
             inputField.dispatchEvent(
                 new InputEventConstructor('input', {
@@ -410,6 +413,30 @@ function startHydrationWatcher(
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
     let isRestoring = false;
 
+    const handleUserEdit = (event: Event) => {
+        if (event.isTrusted) {
+            cleanup();
+        }
+    };
+
+    const handleUserSubmit = () => {
+        cleanup();
+    };
+
+    const handleSendClick = (event: Event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) {
+            return;
+        }
+        if (
+            target.closest(
+                'button[type="submit"], button[data-testid*="send"], button[aria-label*="Send"], button[aria-label*="إرسال"]'
+            )
+        ) {
+            cleanup();
+        }
+    };
+
     const cleanup = () => {
         if (settled) {
             return;
@@ -421,6 +448,11 @@ function startHydrationWatcher(
         if (timeoutId) {
             clearTimeout(timeoutId);
         }
+        document.removeEventListener('input', handleUserEdit, true);
+        document.removeEventListener('keydown', handleUserEdit, true);
+        document.removeEventListener('paste', handleUserEdit, true);
+        document.removeEventListener('submit', handleUserSubmit, true);
+        document.removeEventListener('click', handleSendClick, true);
         if (state.lastInjectedPrompt?.id === promptId) {
             state.lastInjectedPrompt = undefined;
         }
@@ -431,6 +463,12 @@ function startHydrationWatcher(
         id: promptId,
         prompt: promptText,
     };
+
+    document.addEventListener('input', handleUserEdit, true);
+    document.addEventListener('keydown', handleUserEdit, true);
+    document.addEventListener('paste', handleUserEdit, true);
+    document.addEventListener('submit', handleUserSubmit, true);
+    document.addEventListener('click', handleSendClick, true);
 
     const verifyAndRestore = () => {
         if (settled || isRestoring) {
@@ -511,6 +549,9 @@ export function initChatgptBridge(deps: ChatgptBridgeDependencies) {
 
     if (!state.storageListenerRegistered) {
         deps.proposalRepository.onPendingBridgePromptChanged((record) => {
+            if (document.visibilityState === 'hidden') {
+                return;
+            }
             const delay = findChatInput() ? 0 : STORAGE_CHANGE_INJECTION_DELAY_MS;
             setTimeout(() => {
                 void injectPrompt(deps, state, record);
