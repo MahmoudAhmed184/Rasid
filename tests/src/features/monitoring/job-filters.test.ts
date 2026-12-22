@@ -112,6 +112,30 @@ describe('monitoring job filters', () => {
         ).toBe(false);
     });
 
+    it('supports Arabic commas in keyword lists and ignores delimiter-only keyword strings', () => {
+        expect(
+            applyJobFilters(baseJob, {
+                ...DEFAULT_SETTINGS,
+                keywordsInclude: 'بايثون، typescript',
+            })
+        ).toBe(true);
+
+        expect(
+            applyJobFilters(baseJob, {
+                ...DEFAULT_SETTINGS,
+                keywordsExclude: 'ووردبريس، متصفح',
+            })
+        ).toBe(false);
+
+        expect(
+            applyJobFilters(baseJob, {
+                ...DEFAULT_SETTINGS,
+                keywordsInclude: ' , ، , ',
+                keywordsExclude: ' , ، ',
+            })
+        ).toBe(true);
+    });
+
     it('handles quiet-hour windows that cross midnight', () => {
         const settings = {
             ...DEFAULT_SETTINGS,

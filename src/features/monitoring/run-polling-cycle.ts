@@ -138,11 +138,21 @@ export async function runPollingCycle(options: {
                         platformId: job.platformId ?? adapter.id,
                     } satisfies JobRecord;
                     const jobKey = getJobRecordKey(jobWithPlatform);
+                    const existingFeedJob = feedJobs.get(jobKey);
 
-                    feedJobs.set(jobKey, {
-                        ...feedJobs.get(jobKey),
-                        ...jobWithPlatform,
-                    });
+                    if (existingFeedJob) {
+                        const definedIncoming = Object.fromEntries(
+                            Object.entries(jobWithPlatform).filter(
+                                ([, value]) => value !== undefined
+                            )
+                        ) as Partial<JobRecord>;
+                        feedJobs.set(jobKey, {
+                            ...existingFeedJob,
+                            ...definedIncoming,
+                        });
+                    } else {
+                        feedJobs.set(jobKey, jobWithPlatform);
+                    }
                 }
             }
         })
@@ -186,14 +196,18 @@ export async function runPollingCycle(options: {
                 const jobKey = getJobRecordKey(job);
                 const remainingBudget = hydrationDeadline - Date.now();
                 if (remainingBudget <= 200) {
-                    return { jobKey, job, status: 'retry' as const };
+                    return { jobKey, job, status: 'budget-skipped' as const };
                 }
                 const timeoutMs = Math.min(MANUAL_SCAN_FETCH_TIMEOUT_MS, remainingBudget);
                 const hydrated = monitoringAdapter
                     ? await hydratePlatformJob(monitoringAdapter, job, { timeoutMs })
                     : job;
                 const freshness = classifyKhamsatFreshness(hydrated, freshnessNow);
-                return { jobKey, job: hydrated, status: freshness };
+                return {
+                    jobKey,
+                    job: hydrated,
+                    status: freshness === 'retry' ? ('missing-date' as const) : freshness,
+                };
             }
         );
 
@@ -204,7 +218,7 @@ export async function runPollingCycle(options: {
                 eligibleJobs.delete(res.jobKey);
                 if (res.status === 'stale') {
                     staleKhamsatJobs.push(res.job);
-                } else if (res.status !== 'retry') {
+                } else if (res.status === 'missing-date') {
                     monitoringErrors.khamsat = {
                         message: `Khamsat: missing publish date after detail hydration for job ${res.job.id}.`,
                         failedAt: attemptedAt,
