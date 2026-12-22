@@ -1,24 +1,18 @@
-# Rasid Optional SignalR Backend
+# Rasid SignalR backend
 
-This folder contains the ASP.NET Core backend used for realtime job notifications. The project builds and runs as `Rasid.Server`.
+This folder contains the optional ASP.NET Core SignalR backend named `Rasid.Server`. It targets `net10.0` and matches commit `c6bc9ec` and version `v1.3.1` as of 2026-12-22.
 
-## What It Does
+## Capabilities and routes
 
-The backend:
+The backend runs these tasks:
 
-- polls supported marketplace listing pages
-- enriches newly discovered jobs where detail pages are accessible
-- deduplicates items in memory by `platform:id`
-- broadcasts batches to connected clients through SignalR
-- broadcasts admin messages to connected clients through SignalR
+- Polls `mostaql`, `khamsat`, and `nafezly` listing pages on a schedule.
+- Applies per-domain rate limiting and retries, with optional headless Playwright fallback on bot challenges.
+- Deduplicates job keys in SQLite by default, with an in-memory fallback option.
+- Enriches newly seen jobs from detail pages and filters stale Khamsat requests before broadcast.
+- Broadcasts `NewJobsDetected` and `AdminMessageReceived` events to connected SignalR clients.
 
-Registered server-side scrapers:
-
-- `mostaql`
-- `khamsat`
-- `nafezly`
-
-Endpoints:
+The application exposes these routes:
 
 - `GET /health`
 - `GET /api/providers`
@@ -26,83 +20,69 @@ Endpoints:
 - `GET /broadcast-tool`
 - SignalR hub at `/jobNotificationHub`
 
-## .NET 10 Toolchain
+## Requirements and toolchain
 
-The backend app and test projects both target `net10.0`. The repository root [../global.json](../global.json) pins the SDK used by local development and CI:
+The root [global.json](../global.json) pins .NET SDK `10.0.404` with `latestFeature` roll-forward, prerelease SDKs disabled, and `Microsoft.Testing.Platform` as the test runner. Build rules in [Directory.Build.props](Directory.Build.props) enable .NET analyzers, code-style checks, deterministic builds, warnings as errors, and package lock files.
 
-- SDK: `10.0.300`
-- roll-forward: `latestFeature`
-- prerelease SDKs: disabled
+Package versions live in [Directory.Packages.props](Directory.Packages.props) with central package management. App and test lock files are tracked at [src/packages.lock.json](src/packages.lock.json) and [tests/Rasid.Server.Tests/packages.lock.json](tests/Rasid.Server.Tests/packages.lock.json).
 
-On CachyOS/Arch-style systems, install the current .NET 10 SDK package:
+The manual workflow [server-dotnet.yml](../.github/workflows/server-dotnet.yml) runs on `workflow_dispatch` only. It executes locked restore, Release build, tests, and a publish smoke check.
 
-```bash
-sudo pacman -Syu dotnet-sdk-bin
-```
+## Run locally
 
-If older SDK/runtime packages conflict with the current SDK package, remove the conflicting packages with your package manager. Keep `dotnet-host`; it is required by the installed runtimes.
+Run these commands from `server/src/` to start the server:
 
-Build policy lives in [Directory.Build.props](Directory.Build.props):
-
-- .NET analyzers and code-style analysis run in builds.
-- Warnings are treated as errors.
-- Builds are deterministic.
-- CI builds set `ContinuousIntegrationBuild=true`.
-- Package lock files are generated and CI restore runs in locked mode.
-
-Package versions live in [Directory.Packages.props](Directory.Packages.props) through central package management. App and test lock files are tracked at [src/packages.lock.json](src/packages.lock.json) and [tests/Rasid.Server.Tests/packages.lock.json](tests/Rasid.Server.Tests/packages.lock.json); use `dotnet restore --locked-mode` to verify that project files and lock files agree.
-
-The dedicated server workflow [.github/workflows/server-dotnet.yml](../.github/workflows/server-dotnet.yml) restores, builds, tests, and runs a publish smoke check whenever `global.json`, `server/**`, or the workflow changes.
-
-## Run Locally
-
-From `server/src/`:
+1. Restore packages with locked mode.
+2. Build the project.
+3. Run the server.
 
 ```bash
-dotnet restore
+dotnet restore --locked-mode
 dotnet build
 dotnet run --project Rasid.Server.csproj
 ```
 
-Default local URLs:
+By default, the server listens on `http://localhost:5000` and `https://localhost:5001`. Swagger UI is available only in the `Development` environment.
 
-- `http://localhost:5000/health`
-- `http://localhost:5000/api/providers`
-- `http://localhost:5000/broadcast-tool`
-- `http://localhost:5000/api/admin/broadcast`
-- `http://localhost:5000/jobNotificationHub`
+## Configure the server
 
-## Configuration
-
-Local configuration file: `src/appsettings.json`.
-
-The repository keeps [src/appsettings.example.json](src/appsettings.example.json) as a safe template. Copy it to `src/appsettings.json` for local overrides when needed. The local config file is ignored by git.
-
-Relevant sections:
+Copy [src/appsettings.example.json](src/appsettings.example.json) to `src/appsettings.json` for local overrides. Git ignores `src/appsettings.json`. The example template contains these main settings:
 
 ```json
-"Urls": "http://localhost:5000;https://localhost:5001",
-"JobScraper": {
-  "InitialDelaySeconds": 5,
-  "CheckIntervalSeconds": 60,
-  "MaxSeenJobs": 500,
-  "MaxConcurrentEnrichmentsPerPlatform": 4,
-  "KhamsatPublishFreshnessHours": 48
-},
-"Cors": {
-  "Mode": "AllowAll",
-  "AllowedOrigins": []
-},
-"AdminToken": "change-me-in-production"
+{
+    "Urls": "http://localhost:5000;https://localhost:5001",
+    "JobScraper": {
+        "InitialDelaySeconds": 5,
+        "CheckIntervalSeconds": 60,
+        "MaxSeenJobs": 5000,
+        "MaxConcurrentEnrichmentsPerPlatform": 3,
+        "KhamsatPublishFreshnessHours": 48,
+        "DbPath": "seen_jobs.db",
+        "UseInMemoryCache": false,
+        "SeenJobRetentionDays": 14
+    },
+    "Crawler": {
+        "EnableHeadlessFallback": true,
+        "PerDomainDelayMilliseconds": 1000,
+        "JitterMaxMilliseconds": 500,
+        "RequestTimeoutSeconds": 20,
+        "MaxRetries": 3
+    },
+    "Cors": {
+        "Mode": "AllowAll",
+        "AllowedOrigins": []
+    },
+    "AdminToken": "change-me-in-production"
+}
 ```
 
-`Cors:Mode=AllowAll` is intended for local extension development. In `Production`, startup fails when credentials are enabled with `AllowAll`; use `AllowConfiguredOrigins` and list the exact extension/backend origins in `Cors:AllowedOrigins`.
+Do not use `Cors:Mode=AllowAll` in `Production`. Startup fails in `Production` when `AllowAll` is active because credentials are enabled. Use `AllowConfiguredOrigins` and set exact origins in `Cors:AllowedOrigins`.
 
-`AdminToken` protects `POST /api/admin/broadcast`. In `Production`, startup fails when the token is missing or still set to `change-me-in-production`.
+Replace `AdminToken` before deploying. Startup fails in every environment when `AdminToken` is empty, and fails in `Production` when it equals `change-me-in-production`.
 
-## Validation
+## Validate and maintain
 
-From the repository root:
+Run these commands from the repository root to match CI checks:
 
 ```bash
 dotnet restore server/src/Rasid.Server.sln --locked-mode
@@ -110,7 +90,13 @@ dotnet build server/src/Rasid.Server.sln -c Release --no-restore
 dotnet test server/src/Rasid.Server.sln -c Release --no-build
 ```
 
-Dependency maintenance commands:
+Run a publish smoke check before backend releases:
+
+```bash
+dotnet publish server/src/Rasid.Server.csproj -c Release --no-restore -o /tmp/rasid-server-publish
+```
+
+Check for outdated or vulnerable packages after updating [Directory.Packages.props](Directory.Packages.props):
 
 ```bash
 dotnet restore server/src/Rasid.Server.sln
@@ -118,38 +104,25 @@ dotnet list server/src/Rasid.Server.sln package --outdated
 dotnet list server/src/Rasid.Server.sln package --vulnerable --include-transitive
 ```
 
-Publish smoke command for backend release changes:
+## Integration notes
 
-```bash
-dotnet publish server/src/Rasid.Server.csproj -c Release --no-restore -o /tmp/rasid-server-publish
-```
+- The extension manifest permits `https://rasid.runasp.net/*` and `http://localhost/*`, but the extension runtime always connects to `https://rasid.runasp.net/jobNotificationHub`.
+- `POST /api/admin/broadcast` requires the `X-Admin-Token` header and a JSON body with `Message` and optional `Url`. Requests are limited to 5 per minute per client IP address.
+- `GET /broadcast-tool` serves an Arabic HTML form that posts to `/api/admin/broadcast`. The password input starts empty and contains no embedded token.
 
-## Important Integration Notes
+## Key files
 
-- The packaged extension manifest whitelists `https://rasid.runasp.net/*` as the backend origin and current extension settings do not persist another SignalR URL.
-- Admin broadcasts require the `X-Admin-Token` header and a JSON body with `Message` plus optional `Url`. The current endpoint rejects invalid tokens, blank messages, messages longer than 1000 characters, and non-absolute HTTP(S) URLs, then broadcasts `AdminMessageReceived` with `id`, `message`, `createdAt`, and `url`.
-- Token comparison uses SHA-256 hashes and fixed-time comparison. The broadcast endpoint is rate limited to five accepted requests per minute.
-- `/broadcast-tool` is a local HTML helper for manually posting to `/api/admin/broadcast`; it includes the example token value in the form for convenience and must not be treated as a secure admin console without deployment hardening.
+- [src/Program.cs](src/Program.cs) configures services, SignalR, rate limiting, CORS, and endpoints.
+- [src/Crawler/](src/Crawler) contains the HTTP crawler engine, challenge detector, rate limiter, and Playwright fallback.
+- [src/Storage/](src/Storage) contains `SqliteSeenJobCache` and `InMemorySeenJobCache`.
+- [src/Workers/](src/Workers) contains `JobPollingWorker`, `ScrapeCycleRunner`, `JobChannel`, and `JobBroadcastingWorker`.
+- [src/Platforms/](src/Platforms) contains platform scrapers and `KhamsatFreshnessPolicy`.
+- [src/Endpoints/](src/Endpoints) contains health, provider, admin broadcast, token comparison, and broadcast tool endpoints.
+- [tests/Rasid.Server.Tests/](tests/Rasid.Server.Tests) contains 14 xUnit v3 test files using `Microsoft.Testing.Platform`.
 
-## Main Files
+## Further reading
 
-- [`src/Program.cs`](src/Program.cs): application bootstrap, CORS, endpoints, and SignalR hub registration
-- [`src/Contracts/AdminMessageRequest.cs`](src/Contracts/AdminMessageRequest.cs): admin broadcast request body
-- [`src/Options/AdminOptions.cs`](src/Options/AdminOptions.cs): admin token option defaults
-- [`src/Options/OptionsValidation.cs`](src/Options/OptionsValidation.cs): startup validators for scraper, CORS, and admin options
-- [`src/Endpoints/AdminTokenComparer.cs`](src/Endpoints/AdminTokenComparer.cs): fixed-time admin token comparison helper
-- [`src/Platforms/KhamsatFreshnessPolicy.cs`](src/Platforms/KhamsatFreshnessPolicy.cs): Khamsat publish-date freshness classification
-- [`src/Workers/JobPollingWorker.cs`](src/Workers/JobPollingWorker.cs): hosted polling scheduler
-- [`src/Workers/ScrapeCycleRunner.cs`](src/Workers/ScrapeCycleRunner.cs): listing fetch, deduplication, enrichment, and broadcast orchestration
-- [`src/Storage/SqliteSeenJobCache.cs`](src/Storage/SqliteSeenJobCache.cs): persistent SQLite seen-job cache
-- [`src/Storage/InMemorySeenJobCache.cs`](src/Storage/InMemorySeenJobCache.cs): in-memory seen-job cache (zero file dependencies fallback)
-- [`src/Hubs/SignalRJobBroadcaster.cs`](src/Hubs/SignalRJobBroadcaster.cs): SignalR broadcaster
-- [`src/Platforms/`](src/Platforms): per-platform scraper implementations
-- [`tests/Rasid.Server.Tests`](tests/Rasid.Server.Tests): xUnit v3 tests run through Microsoft Testing Platform for endpoints, admin broadcasts, startup validation, Khamsat freshness, and scraping behavior
-
-## Further Reading
-
-- [docs/backend-reference.md](docs/backend-reference.md)
+- [Backend reference](docs/backend-reference.md)
 
 ## License
 
