@@ -502,7 +502,7 @@ button {
 /* Footer */
 .popup-footer {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
     gap: 6px;
     padding: 10px 14px;
     border-top: 1px solid var(--border-subtle);

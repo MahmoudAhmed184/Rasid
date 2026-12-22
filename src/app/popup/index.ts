@@ -46,7 +46,11 @@ function createIcon(iconClass: string): HTMLElement {
 }
 
 function setButtonContent(button: HTMLButtonElement, iconClass: string, label: string): void {
+    const existingSpanId = button.querySelector('span[id]')?.id;
     const text = document.createElement('span');
+    if (existingSpanId) {
+        text.id = existingSpanId;
+    }
     text.textContent = label;
     button.replaceChildren(createIcon(iconClass), text);
 }
@@ -397,14 +401,18 @@ function createPopupController(deps: PopupDependencies) {
 
         getElement<HTMLButtonElement>('langToggleBtn')?.addEventListener('click', () => {
             void (async () => {
-                const nextLang = getLanguage() === 'ar' ? 'en' : 'ar';
-                setLanguage(nextLang);
-                if (deps.language) {
-                    await deps.language.setLanguage(nextLang);
+                try {
+                    const nextLang = getLanguage() === 'ar' ? 'en' : 'ar';
+                    if (deps.language) {
+                        await deps.language.setLanguage(nextLang);
+                    }
+                    setLanguage(nextLang);
+                    applyPopupTranslations(document);
+                    await syncNotificationToggle(deps);
+                    await loadStats(deps);
+                } catch (error) {
+                    console.error('[popup] failed to switch language:', error);
                 }
-                applyPopupTranslations(document);
-                await syncNotificationToggle(deps);
-                await loadStats(deps);
             })();
         });
     }
@@ -423,7 +431,9 @@ function createPopupController(deps: PopupDependencies) {
         await Promise.all([loadStats(deps), syncNotificationToggle(deps), loadAdminMessages()]);
 
         refreshTimer = window.setInterval(() => {
-            void loadStats(deps);
+            void loadStats(deps).catch((error) => {
+                console.warn('[popup] failed to refresh stats:', error);
+            });
         }, POPUP_REFRESH_INTERVAL_MS);
 
         // Re-render banner in real-time if a message arrives while popup is open
