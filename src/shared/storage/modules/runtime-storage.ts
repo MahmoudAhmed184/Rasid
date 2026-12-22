@@ -263,6 +263,17 @@ export interface RuntimeStorageModule {
 }
 
 export function createRuntimeStorage(client: StorageClient): RuntimeStorageModule {
+    let writeQueue: Promise<void> = Promise.resolve();
+
+    function enqueueWrite<T>(operation: () => Promise<T>): Promise<T> {
+        const run = writeQueue.then(operation, operation);
+        writeQueue = run.then(
+            () => undefined,
+            () => undefined
+        );
+        return run;
+    }
+
     async function getRuntimeState(): Promise<RuntimeState> {
         const response = await client.get(STORAGE_FIELDS.runtime);
         return normalizeRuntime(response[STORAGE_FIELDS.runtime]);
@@ -270,29 +281,33 @@ export function createRuntimeStorage(client: StorageClient): RuntimeStorageModul
 
     return {
         getRuntimeState,
-        async patchRuntimeState(patch) {
-            const current = await getRuntimeState();
-            const next = normalizeRuntime({
-                ...current,
-                ...patch,
-                signalr: patch.signalr ?? current.signalr,
-            });
+        patchRuntimeState(patch) {
+            return enqueueWrite(async () => {
+                const current = await getRuntimeState();
+                const next = normalizeRuntime({
+                    ...current,
+                    ...patch,
+                    signalr: patch.signalr ?? current.signalr,
+                });
 
-            await client.set({ [STORAGE_FIELDS.runtime]: next });
-            return next;
+                await client.set({ [STORAGE_FIELDS.runtime]: next });
+                return next;
+            });
         },
-        async setSignalRState(state) {
-            const currentRuntime = await getRuntimeState();
-            const nextSignalR = normalizeSignalRState(state);
+        setSignalRState(state) {
+            return enqueueWrite(async () => {
+                const currentRuntime = await getRuntimeState();
+                const nextSignalR = normalizeSignalRState(state);
 
-            await client.set({
-                [STORAGE_FIELDS.runtime]: {
-                    ...currentRuntime,
-                    signalr: nextSignalR,
-                },
+                await client.set({
+                    [STORAGE_FIELDS.runtime]: {
+                        ...currentRuntime,
+                        signalr: nextSignalR,
+                    },
+                });
+
+                return nextSignalR;
             });
-
-            return nextSignalR;
         },
     };
 }

@@ -6,6 +6,7 @@ import {
     normalizeSupportedPlatformUrl,
 } from '../../../entities/platform/model';
 import { getJobRecordKey } from '../../../entities/job/identity';
+import { parseJobPostedAt } from '../../parsing/arabic-date';
 
 function isObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
@@ -122,12 +123,30 @@ export function normalizeJobs(value: unknown): JobRecord[] {
     return value.map((job) => normalizeJob(job)).filter((job): job is JobRecord => Boolean(job));
 }
 
+function getJobSortTimestamp(job: Readonly<JobRecord>): number {
+    const parsed = parseJobPostedAt(job.postedAt);
+    return parsed ? parsed.getTime() : Number.NEGATIVE_INFINITY;
+}
+
 export function sortJobs(jobs: JobRecord[]): JobRecord[] {
     return [...jobs].sort((left, right) => {
+        const leftTs = getJobSortTimestamp(left);
+        const rightTs = getJobSortTimestamp(right);
+
+        if (leftTs !== rightTs) {
+            return rightTs - leftTs;
+        }
+
         const leftId = Number(left.id);
         const rightId = Number(right.id);
+        const leftIsNumeric = Number.isFinite(leftId);
+        const rightIsNumeric = Number.isFinite(rightId);
 
-        if (Number.isFinite(leftId) && Number.isFinite(rightId)) {
+        if (leftIsNumeric !== rightIsNumeric) {
+            return leftIsNumeric ? -1 : 1;
+        }
+
+        if (leftIsNumeric && rightIsNumeric && leftId !== rightId) {
             return rightId - leftId;
         }
 
