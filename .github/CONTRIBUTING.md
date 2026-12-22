@@ -13,7 +13,7 @@ Follow these steps before writing code:
 
 ## Current release scope
 
-As of 2026-12-22 (`v1.3.1`), the repository covers these areas:
+The repository covers these areas:
 
 | Area                | Current scope                                                                                                  |
 | ------------------- | -------------------------------------------------------------------------------------------------------------- |

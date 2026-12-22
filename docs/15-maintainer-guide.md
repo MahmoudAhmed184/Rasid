@@ -1,6 +1,6 @@
 # Maintainer guide
 
-Use these checklists and rules to review changes, maintain platform and AI integrations, evolve storage, and ship releases as of 2026-12-22 (`v1.3.1`).
+Use these checklists and rules to review changes, maintain platform and AI integrations, evolve storage, and ship releases.
 
 ## Source of truth order
 

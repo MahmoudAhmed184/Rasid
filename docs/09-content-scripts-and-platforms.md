@@ -1,6 +1,6 @@
 # Content scripts and platforms
 
-Rasid ships static content scripts for Mostaql, Khamsat, and Nafezly, plus an unlisted ChatGPT bridge script injected on demand. This reference reflects commit `c6bc9ec` on 2026-12-22.
+Rasid ships static content scripts for Mostaql, Khamsat, and Nafezly, plus an unlisted ChatGPT bridge script injected on demand.
 
 ## Entrypoints
 

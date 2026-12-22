@@ -1,6 +1,6 @@
 # Khamsat platform source reference
 
-This reference describes `src/platforms/khamsat` at commit `c6bc9ec` and version `v1.3.1` as of 2026-12-22. These modules run in background monitoring and in the Khamsat content script.
+This reference describes `src/platforms/khamsat`. These modules run in background monitoring and in the Khamsat content script.
 
 ## `src/platforms/khamsat/index.ts`
 

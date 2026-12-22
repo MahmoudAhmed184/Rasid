@@ -1,6 +1,6 @@
 # Build, test, and release
 
-Follow these procedures to install dependencies, build, validate, package, and prepare a draft GitHub release for Rasid. Commands reflect the repository state as of 2026-12-22 (`v1.3.1`).
+Follow these procedures to install dependencies, build, validate, package, and prepare a draft GitHub release for Rasid.
 
 ## Prerequisites
 

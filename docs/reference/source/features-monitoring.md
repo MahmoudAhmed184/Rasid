@@ -1,7 +1,5 @@
 # Source reference: features monitoring
 
-This snapshot reflects commit `c6bc9ec` and package version `1.3.1` as of `2026-12-22`.
-
 These modules run in background monitoring, popup and dashboard repositories, and marketplace content tracking.
 
 ## `src/features/monitoring/fetch-platform-html.ts`

@@ -1,7 +1,5 @@
 # Source reference: app background
 
-This snapshot reflects commit `c6bc9ec` and package version `1.3.1` as of `2026-12-22`.
-
 All modules in this document run in the extension background service worker or background script.
 
 ## `src/app/background/create-background-services.ts`

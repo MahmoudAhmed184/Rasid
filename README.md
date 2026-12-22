@@ -40,7 +40,7 @@ Rasid is a cross-browser Manifest V3 WebExtension for Arabic freelancing platfor
 
 ## Project status
 
-These values match the repository as of 2026-12-22 (`c6bc9ec`):
+Current project values:
 
 | Field               | Current value                                                                         |
 | ------------------- | ------------------------------------------------------------------------------------- |
@@ -541,7 +541,7 @@ Start at [docs/README.md](docs/README.md). These docs cover the core areas:
 
 ## Known limitations
 
-These limits apply as of 2026-12-22:
+Current limitations:
 
 - Standard builds omit direct AI provider mode. Direct AI builds send prompt content and your API key from the browser to the selected provider.
 - ChatGPT bridge mode writes the prompt into the page but does not submit it.

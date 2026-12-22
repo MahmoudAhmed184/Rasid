@@ -1,6 +1,6 @@
 # Rasid SignalR backend
 
-This folder contains the optional ASP.NET Core SignalR backend named `Rasid.Server`. It targets `net10.0` and matches commit `c6bc9ec` and version `v1.3.1` as of 2026-12-22.
+This folder contains the optional ASP.NET Core SignalR backend named `Rasid.Server`. It targets `net10.0`.
 
 ## Capabilities and routes
 

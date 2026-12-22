@@ -1,6 +1,6 @@
 # AI provider maintenance
 
-Use these procedures to update or add direct AI providers and maintain the ChatGPT bridge as of 2026-12-22 (`v1.3.1`).
+Use these procedures to update or add direct AI providers and maintain the ChatGPT bridge.
 
 ## Provider files
 

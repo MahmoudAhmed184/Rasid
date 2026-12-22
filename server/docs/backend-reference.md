@@ -1,6 +1,6 @@
 # Backend reference
 
-This reference describes `Rasid.Server` under `server/src/` at commit `c6bc9ec` and version `v1.3.1` as of 2026-12-22.
+This reference describes `Rasid.Server` under `server/src/`.
 
 ## Toolchain and build policy
 

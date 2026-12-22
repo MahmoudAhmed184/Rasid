@@ -1,6 +1,6 @@
 # Shared DOM, internationalization, network, parsing, and config source reference
 
-This reference describes `src/shared/dom`, `src/shared/i18n`, `src/shared/network`, `src/shared/parsing`, `src/platforms` shared files, root configuration files, and static assets at commit `c6bc9ec` and version `v1.3.1` as of 2026-12-22.
+This reference describes `src/shared/dom`, `src/shared/i18n`, `src/shared/network`, `src/shared/parsing`, `src/platforms` shared files, root configuration files, and static assets.
 
 ## DOM utilities
 

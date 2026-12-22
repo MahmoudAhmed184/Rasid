@@ -1,6 +1,6 @@
 # Proposals, backup, and settings source reference
 
-This reference describes `src/features/proposals`, `src/features/backup`, and `src/features/settings` at commit `c6bc9ec` and version `v1.3.1` as of 2026-12-22. These modules run in the background service worker, the dashboard pages, and the marketplace content scripts.
+This reference describes `src/features/proposals`, `src/features/backup`, and `src/features/settings`. These modules run in the background service worker, the dashboard pages, and the marketplace content scripts.
 
 ## Proposal generation
 

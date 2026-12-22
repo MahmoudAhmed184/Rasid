@@ -1,7 +1,5 @@
 # Source reference: entrypoints
 
-This snapshot reflects commit `c6bc9ec` and package version `1.3.1` as of `2026-12-22`.
-
 All files in this document live under `entrypoints/` and wire WXT build targets to `src/app/`.
 
 These test files cover the entrypoints.

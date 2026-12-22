@@ -1,6 +1,6 @@
 # Nafezly platform source reference
 
-This reference describes `src/platforms/nafezly` at commit `c6bc9ec` and version `v1.3.1` as of 2026-12-22. These modules run in background monitoring and in the Nafezly content script.
+This reference describes `src/platforms/nafezly`. These modules run in background monitoring and in the Nafezly content script.
 
 ## `src/platforms/nafezly/index.ts`
 

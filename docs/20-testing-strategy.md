@@ -1,10 +1,10 @@
 # Testing strategy
 
-This reference documents the automated test inventory, validation commands, browser end-to-end checks, and known coverage gaps as of 2026-12-22 at commit `c6bc9ec` (`v1.3.1`).
+This reference documents the automated test inventory, validation commands, browser end-to-end checks, and known coverage gaps.
 
 ## Test file inventory
 
-At commit `c6bc9ec`, `tests/` contains 135 tracked files, including 108 Vitest `*.test.ts` files and 4 Playwright `*.spec.ts` files. The backend test project contains 14 xUnit v3 `*Tests.cs` files.
+`tests/` contains 135 tracked files, including 108 Vitest `*.test.ts` files and 4 Playwright `*.spec.ts` files. The backend test project contains 14 xUnit v3 `*Tests.cs` files.
 
 Regenerate these counts with:
 
@@ -28,7 +28,7 @@ git ls-files 'server/tests/**/*Tests.cs' | wc -l
 | `tests/e2e/firefox` (Playwright)  | 1          | `generated-pages.spec.ts` rendering generated `popup.html` and `dashboard.html` in headless Firefox.                 |
 | `server/tests/Rasid.Server.Tests` | 14         | xUnit v3 tests for endpoints, admin broadcasts, startup validation, rate limiting, SQLite cache, and scrapers.       |
 
-Recent test additions through `v1.3.1` include:
+Notable test files include:
 
 - `tests/src/shared/parsing/duration.test.ts` covering compound Arabic durations (`شهر و 15 يوم`, `سنة و 6 أشهر`, `أسبوع و 3 أيام`, `أسبوعين و يومين`), ignoring hours, minutes, and seconds, and avoiding false substring matches (`عامة`, `عامل`).
 - `tests/src/shared/dom/safe-html.test.ts` covering hardened HTML sanitization before `DOMParser`.

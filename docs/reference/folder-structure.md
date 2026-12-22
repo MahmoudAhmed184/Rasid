@@ -1,15 +1,12 @@
 # Folder structure reference
 
-This snapshot reflects commit `c6bc9ec`, package version `1.3.1`, and `429` tracked files as of `2026-12-22`.
-
-This reference lists the tracked folders and root files in the Rasid repository.
+This reference lists the `429` tracked files and folders in the Rasid repository.
 
 ## Regenerating tree counts
 
 Run these commands from the repository root to reproduce the tracked file list and counts:
 
 ```bash
-git rev-parse --short HEAD
 git ls-files | sort
 git ls-files | wc -l
 git ls-files | awk -F/ '{if(NF==1) print "(root)"; else print $1}' | sort | uniq -c | sort -k2

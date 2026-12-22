@@ -1,6 +1,6 @@
 # Mostaql platform source reference
 
-This reference describes `src/platforms/mostaql` and its theme variables in `entrypoints/mostaql.content/style.css` at commit `c6bc9ec` and version `v1.3.1` as of 2026-12-22. These modules run in background monitoring, the Mostaql content script, and the dashboard bid tracker.
+This reference describes `src/platforms/mostaql` and its theme variables in `entrypoints/mostaql.content/style.css`. These modules run in background monitoring, the Mostaql content script, and the dashboard bid tracker.
 
 ## `src/platforms/mostaql/index.ts`
 

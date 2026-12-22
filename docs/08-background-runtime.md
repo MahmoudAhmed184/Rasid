@@ -1,6 +1,6 @@
 # Background runtime
 
-This reference documents background worker bootstrap, alarms, SignalR lifecycle, polling execution, notifications, audio, and ZIP downloads as of 2026-12-22 at commit `c6bc9ec`.
+This reference documents background worker bootstrap, alarms, SignalR lifecycle, polling execution, notifications, audio, and ZIP downloads.
 
 ## Entrypoint
 

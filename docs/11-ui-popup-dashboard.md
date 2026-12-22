@@ -1,6 +1,6 @@
 # UI popup and dashboard
 
-This reference describes the Rasid popup and dashboard pages as of 2026-12-22 for release `v1.3.1`.
+This reference describes the Rasid popup and dashboard pages.
 
 Both pages are bilingual extension views that support Arabic and English. Their HTML roots load with `lang="ar"` and `dir="rtl"`. Runtime localization switches `lang`, `dir`, and date formatting between `ar` (`ar-EG` locale, `rtl`) and `en` (`en-US` locale, `ltr`).
 

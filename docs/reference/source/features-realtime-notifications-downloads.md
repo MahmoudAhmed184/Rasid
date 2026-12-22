@@ -1,6 +1,6 @@
 # Realtime, notifications, downloads, and offscreen source reference
 
-This reference describes `src/features/realtime`, `src/features/notifications`, `src/features/downloads`, `src/features/offscreen`, and `src/app/offscreen/bootstrap-offscreen.ts` at commit `c6bc9ec` and version `v1.3.1` as of 2026-12-22. These modules run in the background worker, the Chrome offscreen document, or the Firefox local task path.
+This reference describes `src/features/realtime`, `src/features/notifications`, `src/features/downloads`, `src/features/offscreen`, and `src/app/offscreen/bootstrap-offscreen.ts`. These modules run in the background worker, the Chrome offscreen document, or the Firefox local task path.
 
 ## Realtime
 

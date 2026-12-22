@@ -1,6 +1,6 @@
 # Privacy and security model
 
-This explanation describes the architectural privacy boundaries, security controls, and residual risks in Rasid as of 2026-12-22 for release `v1.3.1`. It complements [`../PRIVACY.md`](../PRIVACY.md).
+This page describes the privacy boundaries, security controls, and residual risks in Rasid. It complements [`../PRIVACY.md`](../PRIVACY.md).
 
 ## Why the extension minimizes stored and transmitted data
 

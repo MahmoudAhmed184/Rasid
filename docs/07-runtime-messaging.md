@@ -1,6 +1,6 @@
 # Runtime messaging
 
-This reference documents background and offscreen runtime message contracts, sender checks, payload limits, and error responses as of 2026-12-22 at commit `c6bc9ec`.
+This reference documents background and offscreen runtime message contracts, sender checks, payload limits, and error responses.
 
 ## Background messages
 

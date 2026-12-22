@@ -1,6 +1,6 @@
 # Low-level design
 
-This document lists module contracts, browser APIs, and failure handling in Rasid as of 2026-12-22 at commit `c6bc9ec`.
+This document lists module contracts, browser APIs, and failure handling in Rasid.
 
 ## Background app composition
 

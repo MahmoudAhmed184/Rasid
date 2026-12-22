@@ -1,6 +1,6 @@
 # Privacy disclosure
 
-Last updated: 2026-12-22 (`v1.3.1`, commit `c6bc9ec`).
+Last updated: 2026-12-22.
 
 This document describes what Rasid stores locally and what it sends over the network. Every statement reflects the code in this repository.
 
@@ -214,7 +214,7 @@ Rasid makes no external analytics, telemetry, or contributor lookup requests.
 
 ## Summary of what Rasid does not send
 
-Based on the repository code as of 2026-12-22:
+Based on the repository code:
 
 - Rasid sends no custom `POST` or `PUT` payloads to Mostaql, Khamsat, or Nafezly.
 - Rasid sends no user prompts, proposals, or scraped project payloads to the SignalR backend.

@@ -4,7 +4,7 @@ Rasid is a browser extension that reads supported marketplace pages, stores oper
 
 ## Supported versions
 
-This table lists which repository versions receive security fixes as of 2026-12-22:
+This table lists which repository versions receive security fixes:
 
 | Version                                  | Supported |
 | ---------------------------------------- | --------- |

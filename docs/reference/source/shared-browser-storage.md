@@ -1,6 +1,6 @@
 # Shared browser and storage source reference
 
-This reference describes `src/shared/browser` and `src/shared/storage` at commit `c6bc9ec` and version `v1.3.1` as of 2026-12-22. These modules run in the background worker, extension pages, content scripts, and offscreen task handlers.
+This reference describes `src/shared/browser` and `src/shared/storage`. These modules run in the background worker, extension pages, content scripts, and offscreen task handlers.
 
 ## Browser helpers
 

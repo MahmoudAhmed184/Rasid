@@ -1,6 +1,6 @@
 # AI proposals and ChatGPT bridge
 
-Standard Rasid builds use the ChatGPT bridge. Direct AI provider mode is compiled and enabled only when `WXT_ENABLE_UNSAFE_DIRECT_AI=true`. This reference reflects commit `c6bc9ec` on 2026-12-22.
+Standard Rasid builds use the ChatGPT bridge. Direct AI provider mode is compiled and enabled only when `WXT_ENABLE_UNSAFE_DIRECT_AI=true`.
 
 ## Prompt templates
 

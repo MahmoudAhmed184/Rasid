@@ -1,6 +1,6 @@
 # Runtime data flow
 
-This document traces the main runtime flows through the current source modules as of 2026-12-22.
+This document traces the main runtime flows through the source modules.
 
 ## Polling flow
 

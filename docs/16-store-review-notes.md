@@ -1,6 +1,6 @@
 # Store review notes
 
-This reference summarizes review-facing behavior for Chrome Web Store and Firefox AMO preparation as of 2026-12-22 for release `v1.3.1`. The current release workflow creates draft GitHub releases only. Chrome Web Store upload, Firefox AMO signing, and automated store submission remain outside repository scope.
+This reference summarizes review-facing behavior for Chrome Web Store and Firefox AMO preparation. The current release workflow creates draft GitHub releases only. Chrome Web Store upload, Firefox AMO signing, and automated store submission remain outside repository scope.
 
 ## Generated manifest claims
 

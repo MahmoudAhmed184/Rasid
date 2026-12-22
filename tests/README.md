@@ -1,6 +1,6 @@
 # Rasid test suite
 
-This guide explains how to run the Rasid test suite and locate test files at commit `c6bc9ec` and version `v1.3.1` as of 2026-12-22.
+This guide explains how to run the Rasid test suite and locate test files.
 
 ## Run extension tests
 
@@ -53,7 +53,7 @@ The backend test project uses xUnit v3 and `Microsoft.Testing.Platform`, configu
 
 ## Repository layout and file counts
 
-The `tests/` directory contains 135 tracked files as of commit `c6bc9ec`. Regenerate these counts with `git ls-files`:
+The `tests/` directory contains 135 tracked files. Regenerate these counts with `git ls-files`:
 
 ```bash
 git ls-files tests | wc -l

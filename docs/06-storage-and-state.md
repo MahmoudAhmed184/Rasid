@@ -1,6 +1,6 @@
 # Storage and state
 
-This reference documents all extension storage areas, keys, schemas, normalizers, backup behavior, and write serialization as of 2026-12-22 at commit `c6bc9ec`.
+This reference documents all extension storage areas, keys, schemas, normalizers, backup behavior, and write serialization.
 
 ## Storage areas
 

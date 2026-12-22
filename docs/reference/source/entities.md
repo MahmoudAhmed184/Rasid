@@ -1,7 +1,5 @@
 # Source reference: entities
 
-This snapshot reflects commit `c6bc9ec` and package version `1.3.1` as of `2026-12-22`.
-
 All modules in this document hold domain types, constants, and pure helpers shared across background, UI, content scripts, features, storage, and tests.
 
 ## AI entities

@@ -1,6 +1,6 @@
 # Overview
 
-Rasid is a cross-browser Manifest V3 WebExtension. It monitors Arabic freelancing marketplaces and prepares user-reviewed proposals. This document describes the product scope as of 2026-12-22 at commit `c6bc9ec` and version `1.3.1`.
+Rasid is a cross-browser Manifest V3 WebExtension. It monitors Arabic freelancing marketplaces and prepares user-reviewed proposals. This document describes the product scope for version `1.3.1`.
 
 ## Product purpose
 

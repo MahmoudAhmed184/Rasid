@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Use these tables to diagnose and fix common build, runtime, AI, content-script, and export issues as of 2026-12-22 (`v1.3.1`).
+Use these tables to diagnose and fix common build, runtime, AI, content-script, and export issues.
 
 ## Install and build
 

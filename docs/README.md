@@ -1,6 +1,6 @@
 # Rasid documentation
 
-This directory documents the Rasid WebExtension source tree as of 2026-12-22 at commit `c6bc9ec` and version `1.3.1`. The source code, build configuration, generated manifests, root README, and privacy policy are the source of truth.
+This directory documents the Rasid WebExtension source tree. The source code, build configuration, generated manifests, root README, and privacy policy are the source of truth.
 
 ## Recommended reading paths
 
@@ -70,4 +70,4 @@ Follow these rules when updating documentation in this directory.
 
 - Trust current source code and generated manifest output over older documentation.
 - Keep [README.md](../README.md), [PRIVACY.md](../PRIVACY.md), and this index synchronized when platform support, permissions, storage, AI behavior, or release steps change.
-- Link only to files that exist in this repository. The previously linked `SOURCE_CODE_REVIEW.md` is not present at commit `c6bc9ec`.
+- Link only to files that exist in this repository.
