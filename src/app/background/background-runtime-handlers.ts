@@ -39,7 +39,8 @@ interface BackgroundRuntimeHandlerDependencies {
     readonly proposalRepository: Pick<
         ProposalRepository,
         'setPendingBridgePrompt' | 'getPendingBridgePrompt'
-    >;
+    > &
+        Partial<Pick<ProposalRepository, 'clearPendingBridgePrompt'>>;
     readonly runPolling: (reason: string) => Promise<JobBatchResult>;
 }
 
@@ -88,19 +89,22 @@ function isTabReady(tab?: { status?: string; url?: string }): boolean {
     return true;
 }
 
+type WaitForTabCompleteResult =
+    { readonly closed: true } | { readonly closed: false; readonly url?: string };
+
 async function waitForTabComplete(
     tabId: number,
     timeoutMs = TAB_COMPLETE_WAIT_TIMEOUT_MS
-): Promise<string | undefined> {
+): Promise<WaitForTabCompleteResult> {
     if (!browser.tabs?.onUpdated && !browser.tabs?.get) {
-        return undefined;
+        return { closed: false };
     }
 
     if (browser.tabs.get) {
         try {
             const currentTab = await browser.tabs.get(tabId);
             if (isTabReady(currentTab)) {
-                return currentTab.url;
+                return { closed: false, url: currentTab.url };
             }
         } catch {
             // Ignore tab retrieval errors
@@ -111,7 +115,7 @@ async function waitForTabComplete(
         let settled = false;
         let pollTimer: ReturnType<typeof setInterval> | undefined;
 
-        const cleanup = (resolvedUrl?: string) => {
+        const cleanup = (result: WaitForTabCompleteResult) => {
             if (settled) {
                 return;
             }
@@ -134,11 +138,11 @@ async function waitForTabComplete(
                     // Ignore listener removal errors
                 }
             }
-            resolve(resolvedUrl);
+            resolve(result);
         };
 
         const timer = setTimeout(() => {
-            cleanup();
+            cleanup({ closed: false });
         }, timeoutMs);
 
         const onUpdatedListener = (
@@ -151,13 +155,13 @@ async function waitForTabComplete(
             }
 
             if (isTabReady(tab)) {
-                cleanup(tab?.url ?? changeInfo.url);
+                cleanup({ closed: false, url: tab?.url ?? changeInfo.url });
                 return;
             }
 
             if (changeInfo.status === 'complete') {
                 if (tab && isTabReady(tab)) {
-                    cleanup(tab.url ?? changeInfo.url);
+                    cleanup({ closed: false, url: tab.url ?? changeInfo.url });
                     return;
                 }
 
@@ -166,7 +170,7 @@ async function waitForTabComplete(
                         .get(tabId)
                         .then((fetchedTab) => {
                             if (isTabReady(fetchedTab)) {
-                                cleanup(fetchedTab.url);
+                                cleanup({ closed: false, url: fetchedTab.url });
                             }
                         })
                         .catch(() => undefined);
@@ -176,7 +180,7 @@ async function waitForTabComplete(
 
         const onRemovedListener = (removedTabId: number) => {
             if (removedTabId === tabId) {
-                cleanup();
+                cleanup({ closed: true });
             }
         };
 
@@ -197,7 +201,7 @@ async function waitForTabComplete(
                     ?.get?.(tabId)
                     .then((tab) => {
                         if (isTabReady(tab)) {
-                            cleanup(tab.url);
+                            cleanup({ closed: false, url: tab.url });
                         }
                     })
                     .catch(() => {
@@ -221,6 +225,7 @@ function monitorBridgeTabNavigation(
     }
 
     let settled = false;
+    let injecting = false;
 
     const cleanup = () => {
         if (settled) {
@@ -260,7 +265,7 @@ function monitorBridgeTabNavigation(
         changeInfo: { status?: string; url?: string },
         tab?: { status?: string; url?: string }
     ) => {
-        if (updatedTabId !== tabId) {
+        if (updatedTabId !== tabId || settled || injecting) {
             return;
         }
 
@@ -276,20 +281,25 @@ function monitorBridgeTabNavigation(
         }
 
         const checkAndInject = async () => {
-            let currentTab = tab;
-            if ((!currentTab?.url || !currentTab?.status) && browser.tabs?.get) {
-                try {
-                    currentTab = await browser.tabs.get(tabId);
-                } catch {
-                    // Ignore tab fetch error
-                }
-            }
-
-            if (!currentTab || !isTabReady(currentTab)) {
+            if (settled || injecting) {
                 return;
             }
+            injecting = true;
 
             try {
+                let currentTab = tab;
+                if ((!currentTab?.url || !currentTab?.status) && browser.tabs?.get) {
+                    try {
+                        currentTab = await browser.tabs.get(tabId);
+                    } catch {
+                        // Ignore tab fetch error
+                    }
+                }
+
+                if (!currentTab || !isTabReady(currentTab) || settled) {
+                    return;
+                }
+
                 const pending = await deps.proposalRepository.getPendingBridgePrompt();
                 if (!pending) {
                     cleanup();
@@ -299,6 +309,8 @@ function monitorBridgeTabNavigation(
                 await injectChatBridge(tabId);
             } catch {
                 // Script injection may fail if tab was closed or host permissions revoked
+            } finally {
+                injecting = false;
             }
         };
 
@@ -375,8 +387,12 @@ async function resolveChatBridgeTab(chatUrl: string): Promise<{
 
         let resolvedUrl = existingTab.url;
         if (existingTab.status === 'loading') {
-            const completedUrl = await waitForTabComplete(existingTab.id);
-            resolvedUrl = completedUrl || (await resolveCurrentTabUrl(existingTab.id, resolvedUrl));
+            const completed = await waitForTabComplete(existingTab.id);
+            if (completed.closed) {
+                throw new Error('ChatGPT tab was closed before it finished loading.');
+            }
+            resolvedUrl =
+                completed.url || (await resolveCurrentTabUrl(existingTab.id, resolvedUrl));
         }
 
         return {
@@ -405,8 +421,11 @@ async function resolveChatBridgeTab(chatUrl: string): Promise<{
 
     let resolvedUrl = createdTab.url;
     if (!isTabReady(createdTab)) {
-        const completedUrl = await waitForTabComplete(createdTab.id);
-        resolvedUrl = completedUrl || (await resolveCurrentTabUrl(createdTab.id, resolvedUrl));
+        const completed = await waitForTabComplete(createdTab.id);
+        if (completed.closed) {
+            throw new Error('ChatGPT tab was closed before it finished loading.');
+        }
+        resolvedUrl = completed.url || (await resolveCurrentTabUrl(createdTab.id, resolvedUrl));
     }
 
     return {
@@ -489,6 +508,7 @@ async function openChatBridgePrompt(
         await injectChatBridge(tab.tabId);
     } catch (error) {
         stopMonitoring?.();
+        await deps.proposalRepository.clearPendingBridgePrompt?.().catch(() => undefined);
         return {
             success: false,
             reason: 'injection-failed',
@@ -551,6 +571,29 @@ async function downloadZip(
         });
     } catch (error) {
         console.warn('[background] failed to persist download cleanup record', error);
+        try {
+            await deps.offscreen.request('downloads.revoke-object-url', {
+                objectUrl: zipUrl.objectUrl,
+            });
+        } catch {
+            // Ignore cleanup failure
+        }
+        return {
+            success: true,
+            downloadId,
+        };
+    }
+
+    // Reconcile immediately in case the fast blob download already completed before tracking wrote to storage.
+    try {
+        if (typeof browser.downloads.search === 'function') {
+            const [item] = await browser.downloads.search({ id: downloadId });
+            if (item && (item.state === 'complete' || item.state === 'interrupted')) {
+                await deps.downloads.reconcilePendingCleanups?.();
+            }
+        }
+    } catch {
+        // Ignore unsupported or failed downloads.search; onChanged/alarm cleanup still covers this download.
     }
 
     return {

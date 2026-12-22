@@ -139,6 +139,11 @@ export function createBackgroundApp(): BackgroundApp {
             await runPolling(reason);
         },
         onAdminMessageReceived: async (payload) => {
+            const existing = await storage.getAdminMessages();
+            if (existing.some((item) => item.id === payload.id)) {
+                return;
+            }
+
             const msg = {
                 id: payload.id,
                 message: payload.message,
