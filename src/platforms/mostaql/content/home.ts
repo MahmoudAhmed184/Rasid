@@ -1051,7 +1051,7 @@ async function _loadBidStats(): Promise<void> {
             errorBox.className = 'rasid-modal-error';
             errorBox.style.textAlign = 'center';
             errorBox.style.padding = '40px 20px';
-            errorBox.style.color = 'var(--rasid-danger, #dc3545)';
+            errorBox.style.color = 'var(--rasid-status-danger, #dc2626)';
             errorBox.textContent =
                 err instanceof Error && err.message ? err.message : t('common.unknown_error');
             modalBody.replaceChildren(errorBox);
