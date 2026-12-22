@@ -445,54 +445,57 @@ describe('popup controller', () => {
         expect(banner?.classList.contains('hidden')).toBe(true);
     });
 
-    it('rejects unsafe admin message links like javascript: scheme', async () => {
-        const root = installTestDom(`
-            <button id="open-dashboard-btn"></button>
-            <button id="checkNowBtn"></button>
-            <button id="toggleNotificationsBtn"></button>
-            <button id="checkConnectionBtn"></button>
-            <div id="connectionReport" class="hidden"></div>
-            <span id="lastCheck"></span>
-            <span id="todayCount"></span>
-            <span id="totalSeen"></span>
-            <div id="adminMessagesBanner" class="hidden">
-                <span id="adminMessageText"></span>
-                <a id="adminMessageLink" class="hidden">تفاصيل</a>
-                <span id="adminMessagesBadge" class="hidden"></span>
-                <button id="dismissAdminMessageBtn"></button>
-            </div>
-        `);
-        const messages = [
-            {
-                id: 'adm-bad',
-                message: 'Attack attempt',
-                url: 'javascript:alert(1)',
-                receivedAt: '2026-05-22T10:00:00Z',
-                read: false,
-            },
-        ];
-        const monitoringRepository = {
-            getOverview: vi.fn(async () => createOverview()),
-            getNotificationsEnabled: vi.fn(async () => true),
-            setNotificationsEnabled: vi.fn(async (enabled: boolean) => enabled),
-        };
-        const { bootstrapPopup } = await import('../../../../src/app/popup');
+    it.each(['javascript:alert(1)', 'http://example.com/update'])(
+        'rejects unsafe or non-HTTPS admin message links: %s',
+        async (unsafeUrl) => {
+            const root = installTestDom(`
+                <button id="open-dashboard-btn"></button>
+                <button id="checkNowBtn"></button>
+                <button id="toggleNotificationsBtn"></button>
+                <button id="checkConnectionBtn"></button>
+                <div id="connectionReport" class="hidden"></div>
+                <span id="lastCheck"></span>
+                <span id="todayCount"></span>
+                <span id="totalSeen"></span>
+                <div id="adminMessagesBanner" class="hidden">
+                    <span id="adminMessageText"></span>
+                    <a id="adminMessageLink" class="hidden">تفاصيل</a>
+                    <span id="adminMessagesBadge" class="hidden"></span>
+                    <button id="dismissAdminMessageBtn"></button>
+                </div>
+            `);
+            const messages = [
+                {
+                    id: 'adm-bad',
+                    message: 'Attack attempt',
+                    url: unsafeUrl,
+                    receivedAt: '2026-05-22T10:00:00Z',
+                    read: false,
+                },
+            ];
+            const monitoringRepository = {
+                getOverview: vi.fn(async () => createOverview()),
+                getNotificationsEnabled: vi.fn(async () => true),
+                setNotificationsEnabled: vi.fn(async (enabled: boolean) => enabled),
+            };
+            const { bootstrapPopup } = await import('../../../../src/app/popup');
 
-        bootstrapPopup(root, {
-            monitoringRepository,
-            adminMessages: {
-                getAdminMessages: vi.fn(async () => messages),
-                markAdminMessagesRead: vi.fn(async () => undefined),
-            },
-        });
+            bootstrapPopup(root, {
+                monitoringRepository,
+                adminMessages: {
+                    getAdminMessages: vi.fn(async () => messages),
+                    markAdminMessagesRead: vi.fn(async () => undefined),
+                },
+            });
 
-        await vi.waitFor(() =>
-            expect(root.getElementById('adminMessageText')?.textContent).toBe('Attack attempt')
-        );
-        const link = root.getElementById('adminMessageLink') as HTMLAnchorElement;
-        expect(link.classList.contains('hidden')).toBe(true);
-        expect(link.getAttribute('href')).toBeNull();
-    });
+            await vi.waitFor(() =>
+                expect(root.getElementById('adminMessageText')?.textContent).toBe('Attack attempt')
+            );
+            const link = root.getElementById('adminMessageLink') as HTMLAnchorElement;
+            expect(link.classList.contains('hidden')).toBe(true);
+            expect(link.getAttribute('href')).toBeNull();
+        }
+    );
 
     it('cleans up refresh timer and storage listeners when popup unloads via beforeunload', async () => {
         vi.useFakeTimers();

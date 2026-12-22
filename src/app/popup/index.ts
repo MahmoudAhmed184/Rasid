@@ -164,10 +164,10 @@ function hidePopupStatus() {
     report.textContent = '';
 }
 
-function isSafeHttpUrl(value: string): boolean {
+function isSafeHttpsUrl(value: string): boolean {
     try {
         const parsed = new URL(value);
-        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+        return parsed.protocol === 'https:';
     } catch {
         return false;
     }
@@ -200,7 +200,7 @@ function renderAdminMessageBanner(messages: AdminMessage[]): void {
     textEl.textContent = latest.message;
 
     if (linkEl) {
-        if (latest.url && isSafeHttpUrl(latest.url)) {
+        if (latest.url && isSafeHttpsUrl(latest.url)) {
             linkEl.href = latest.url;
             linkEl.classList.remove('hidden');
         } else {
