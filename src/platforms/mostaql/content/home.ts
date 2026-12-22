@@ -1,3 +1,4 @@
+import { normalizeSupportedPlatformUrl } from '../../../entities/platform/model';
 import { resolvePlatformUrl } from '../../../entities/platform/url';
 import { getDirection, getLanguage, t, onLanguageChange } from '../../../shared/i18n';
 import type {
@@ -208,6 +209,8 @@ export function injectDashboardStats(tracking: TrackingServices): PlatformDispos
 
     const unsubscribeLang = onLanguageChange(() => {
         updateLabels();
+        _stopSlotCountdowns();
+        window._rasidStatsLoaded = false;
         document.getElementById('rasid-analytics-modal')?.remove();
         document.getElementById('rasid-monitored-modal')?.remove();
         _injectAnalyticsModal();
@@ -559,7 +562,7 @@ function _createMonitoredProjectItem(job: TrackedProjectRecord): HTMLDivElement 
     title.className = 'listing__title project__title mrg--bt-reset';
 
     const link = document.createElement('a');
-    const jobUrl = resolveMostaqlProjectUrl(job.url);
+    const jobUrl = resolveMostaqlProjectUrl(job.url) ?? normalizeSupportedPlatformUrl(job.url);
     if (jobUrl) {
         link.href = jobUrl;
         link.target = '_blank';
@@ -895,7 +898,7 @@ function _renderBidStats(stats: MostaqlBidStatusStats): void {
         countdownsSection = document.createElement('div');
         countdownsSection.className = 'row';
         countdownsSection.style.marginTop = '20px';
-        const sortedBids = recent24hBids.sort((a, b) => b.ageMs - a.ageMs);
+        const sortedBids = [...recent24hBids].sort((a, b) => b.ageMs - a.ageMs);
         const numCols = 3;
         const buckets: Array<MostaqlBidStatusStats['recent24hBids']> = Array.from(
             { length: numCols },
@@ -1015,6 +1018,19 @@ async function _loadBidStats(): Promise<void> {
         _renderBidStats(stats);
     } catch (err) {
         console.error('Error fetching bids:', err);
+        window._rasidStatsLoaded = false;
+
+        const modalBody = document.getElementById('rasid-analytics-modal-body');
+        if (modalBody) {
+            const errorBox = document.createElement('div');
+            errorBox.className = 'rasid-modal-error';
+            errorBox.style.textAlign = 'center';
+            errorBox.style.padding = '40px 20px';
+            errorBox.style.color = 'var(--rasid-danger, #dc3545)';
+            errorBox.textContent =
+                err instanceof Error && err.message ? err.message : t('common.unknown_error');
+            modalBody.replaceChildren(errorBox);
+        }
     }
 }
 

@@ -70,6 +70,13 @@ function getCategory(doc: Document): string | undefined {
 }
 
 function getClientName(doc: Document): string | undefined {
+    const sidebarOwner = queryFirst<HTMLElement>(doc, KHAMSAT_SELECTORS.project.sidebarOwnerLinks);
+    const sidebarName = normalizeText(sidebarOwner?.textContent);
+
+    if (sidebarName) {
+        return sidebarName;
+    }
+
     const authorElement = queryFirst<HTMLElement>(doc, KHAMSAT_SELECTORS.project.authorCandidates);
     const clientName = normalizeText(authorElement?.textContent);
 

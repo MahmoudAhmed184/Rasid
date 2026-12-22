@@ -89,10 +89,9 @@ async function fetchBidTrackerPage(
 ): Promise<BidPageResponse> {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-    let response: Response;
 
     try {
-        response = await fetchImpl(
+        const response = await fetchImpl(
             `https://mostaql.com/dashboard/bids?page=${pageNumber}&sort=latest`,
             {
                 method: 'GET',
@@ -104,15 +103,15 @@ async function fetchBidTrackerPage(
                 signal: controller.signal,
             }
         );
+
+        if (!response.ok) {
+            throw new Error(`Bid page ${pageNumber} request failed: ${response.status}`);
+        }
+
+        return (await response.json()) as BidPageResponse;
     } finally {
         clearTimeout(timeoutId);
     }
-
-    if (!response.ok) {
-        throw new Error(`Bid page ${pageNumber} request failed: ${response.status}`);
-    }
-
-    return response.json() as Promise<BidPageResponse>;
 }
 
 export function parseMostaqlBidRow(renderedHtml: string): MostaqlBidListItem | null {
@@ -160,6 +159,10 @@ function processBidPage(pageData: BidPageResponse): MostaqlBidListItem[] {
     }
 
     pageData.collection.forEach((bidObject) => {
+        if (!bidObject) {
+            return;
+        }
+
         const htmlString = typeof bidObject === 'string' ? bidObject : bidObject.rendered || '';
         const item = parseMostaqlBidRow(htmlString);
 
@@ -402,13 +405,19 @@ export async function loadMostaqlBidStatusStats(
     return computeMostaqlBidStatusStats(await fetchMostaqlBidRows(options));
 }
 
-async function fetchHomepageStats(fetchImpl: typeof fetch): Promise<MostaqlHomepageBidStats> {
+async function fetchHomepageStats(
+    fetchImpl: typeof fetch,
+    timeoutMs: number = MOSTAQL_BID_PAGE_TIMEOUT_MS
+): Promise<MostaqlHomepageBidStats> {
     const defaults = { available: '-' };
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
         const response = await fetchImpl('https://mostaql.com/', {
             credentials: 'include',
             headers: { Accept: 'text/html' },
+            signal: controller.signal,
         });
 
         if (!response.ok) {
@@ -430,15 +439,18 @@ async function fetchHomepageStats(fetchImpl: typeof fetch): Promise<MostaqlHomep
         const message = error instanceof Error ? error.message : 'Unknown error';
         console.warn('Homepage stats fetch failed:', message);
         return defaults;
+    } finally {
+        clearTimeout(timeoutId);
     }
 }
 
 export async function loadMostaqlBidTrackerData(
-    fetchImpl: typeof fetch = fetch
+    fetchImpl: typeof fetch = fetch,
+    timeoutMs: number = MOSTAQL_BID_PAGE_TIMEOUT_MS
 ): Promise<MostaqlBidTrackerData> {
     const [homepageStats, allBids] = await Promise.all([
-        fetchHomepageStats(fetchImpl),
-        fetchMostaqlBidRows({ fetchImpl }),
+        fetchHomepageStats(fetchImpl, timeoutMs),
+        fetchMostaqlBidRows({ fetchImpl, timeoutMs }),
     ]);
 
     return {

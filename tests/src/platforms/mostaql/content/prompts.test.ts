@@ -167,4 +167,30 @@ describe('Mostaql prompt content helpers', () => {
         expect(prompts.save).not.toHaveBeenCalled();
         expect(document.getElementById('mostaql-prompt-modal')).toBeNull();
     });
+
+    it('re-enables the save button and restores its label when saving fails', async () => {
+        installPromptDom();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const prompts = createPromptServices();
+        prompts.save.mockRejectedValueOnce(new Error('storage quota exceeded'));
+
+        createPromptModal(prompts.services);
+        const modal = getModal();
+        const titleInput = modal.querySelector<HTMLInputElement>('input');
+        const contentInput = modal.querySelector<HTMLTextAreaElement>('textarea');
+        const saveButton = [...modal.querySelectorAll('button')].find((button) =>
+            button.textContent?.includes('حفظ')
+        ) as HTMLButtonElement;
+
+        titleInput!.value = 'عنوان';
+        contentInput!.value = 'محتوى';
+        saveButton.click();
+
+        await vi.waitFor(() => {
+            expect(prompts.save).toHaveBeenCalledOnce();
+            expect(saveButton.disabled).toBe(false);
+            expect(saveButton.textContent).toBe('حفظ القالب');
+        });
+        expect(document.getElementById('mostaql-prompt-modal')).not.toBeNull();
+    });
 });

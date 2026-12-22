@@ -225,24 +225,35 @@ describe('Mostaql home injectors', () => {
         dispose?.();
     });
 
-    it('logs analytics loading failures without replacing the loading state', async () => {
+    it('shows an error state on analytics loading failure and retries on reopen', async () => {
         const document = installHomeDom();
         const tracking = createTracking();
         const error = new Error('stats unavailable');
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         bidTracker.loadMostaqlBidStatusStats.mockRejectedValueOnce(error);
         const { injectDashboardStats } = await importHomeModule();
-        injectDashboardStats(tracking.tracking);
+        const dispose = injectDashboardStats(tracking.tracking);
         window._rasidStatsLoaded = false;
 
         document.getElementById('rasid-show-analytics-btn')?.click();
 
         await vi.waitFor(() => {
             expect(errorSpy).toHaveBeenCalledWith('Error fetching bids:', error);
+            expect(document.getElementById('rasid-analytics-modal-body')?.textContent).toContain(
+                'stats unavailable'
+            );
         });
-        expect(document.getElementById('rasid-analytics-modal-body')?.textContent).toContain(
-            'جاري تحميل التحليلات'
-        );
+        expect(window._rasidStatsLoaded).toBe(false);
+
+        document.getElementById('rasid-show-analytics-btn')?.click();
+        await vi.waitFor(() => {
+            expect(bidTracker.loadMostaqlBidStatusStats).toHaveBeenCalledTimes(2);
+            expect(document.getElementById('rasid-analytics-modal-body')?.textContent).toContain(
+                'إجمالي العروض'
+            );
+        });
+
+        dispose?.();
     });
 
     it('renders monitored projects sorted by last check and keeps off-origin links inert', async () => {
