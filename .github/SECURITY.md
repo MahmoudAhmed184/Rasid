@@ -1,53 +1,55 @@
-# Security Policy
+# Security policy
 
-Rasid is a browser extension that can read supported marketplace pages, store extension settings, inject a ChatGPT bridge script after optional host permission approval, open AI-provider requests only in unsafe direct-AI side builds, and insert generated proposal text into pages for user review. Security reports should avoid public disclosure until maintainers have had a chance to investigate.
+Rasid is a browser extension that reads supported marketplace pages, stores operational state in browser storage, injects the ChatGPT bridge script after optional host permission approval, and writes drafted proposal text into pages for manual review. Direct AI provider requests run only in builds compiled with `WXT_ENABLE_UNSAFE_DIRECT_AI=true`. Report vulnerabilities privately so maintainers can investigate and fix them before public disclosure.
 
-## Supported Versions
+## Supported versions
+
+This table lists which repository versions receive security fixes as of 2026-12-22:
 
 | Version                                  | Supported |
 | ---------------------------------------- | --------- |
 | Current `main` branch                    | Yes       |
-| Latest published package, when available | Yes       |
-| Older unpublished snapshots              | No        |
+| Latest GitHub release (`v1.3.1`)         | Yes       |
+| Older releases and unpublished snapshots | No        |
 
-## Reporting A Vulnerability
+## Reporting a vulnerability
 
 Do not open a public issue for a vulnerability.
 
-Use GitHub private vulnerability reporting if it is enabled for this repository. If it is not enabled, open a public issue that asks maintainers for a private security contact, but do not include exploit details, secrets, personal data, account data, or marketplace content in that issue.
+Use GitHub private vulnerability reporting if it is enabled on this repository. If it is not enabled, open a public issue asking maintainers for a private contact channel. Leave out exploit details, secrets, personal data, account details, and marketplace content.
 
-Useful private report details:
+Include these details in a private report:
 
-- affected browser and extension build
-- affected extension area
+- affected browser, browser version, and extension build version
+- affected extension or backend area
 - exact reproduction steps
 - impact and attacker prerequisites
-- whether the issue involves website content, stored data, AI provider requests, downloads, notifications, or generated proposal text
+- whether the issue affects website content, extension storage, IPC sender checks, AI provider requests, downloads, notifications, or proposal text
 - sanitized logs or screenshots
-- suggested fix or mitigation, when available
+- a suggested fix or mitigation, if you have one
 
-## Security Scope
+## Security scope
 
-In scope:
+These issues are in scope:
 
-- unauthorized access to extension storage or secrets
-- unsafe backup/import/export behavior
-- unsafe content-script, DOM, message, or URL handling
-- unexpected network destinations or host-permission behavior
-- remote-code execution or dynamic-code execution paths
+- unauthorized access to extension storage or session API keys
+- unsafe backup import or export behavior
+- unsafe content script, DOM sanitization, runtime message sender, or URL validation behavior
+- unexpected network destinations or host permission handling
+- remote code execution or dynamic code execution paths
 - unsafe use of `browser.scripting.executeScript` or optional ChatGPT host permissions
-- unsafe backend admin broadcast handling or admin-message notification behavior
-- generated proposal text being submitted without user action
-- download or ZIP behavior that bypasses documented safety limits
+- unsafe backend admin broadcast authentication, token comparison, CORS defaults, or admin message notification links
+- generated proposal text submitted without user action
+- download or ZIP packaging behavior that bypasses size, count, host, redirect, or filename limits
 
-Out of scope:
+These issues are out of scope:
 
-- reports that require physical access to an unlocked machine without another vulnerability
-- marketplace account compromise unrelated to this extension
-- AI-provider output quality or hallucination without a security impact
-- unsupported browsers or modified extension builds
-- social engineering without a technical vulnerability in this repository
+- attacks requiring physical access to an unlocked machine with no other vulnerability
+- marketplace account compromises unrelated to Rasid
+- AI provider output quality issues with no security impact
+- unsupported browsers or modified builds
+- social engineering with no technical vulnerability in this repository
 
-## Maintainer Handling
+## Maintainer handling
 
-Maintainers should triage private reports before public discussion, verify the issue against current source, prepare a fix on a private branch or advisory when needed, and update `README.md`, `PRIVACY.md`, store-review notes, and source-reference docs if the fix changes behavior or data handling.
+When maintainers receive a private report, they triage it before any public discussion and reproduce it against `main`. They prepare the fix on a private branch or GitHub security advisory when needed. If the fix changes behavior, permissions, or data handling, they update `README.md`, `PRIVACY.md`, `docs/16-store-review-notes.md`, and the matching `docs/reference/` files in the same change.

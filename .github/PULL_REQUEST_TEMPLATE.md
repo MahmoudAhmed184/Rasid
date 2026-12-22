@@ -1,10 +1,10 @@
 ## Summary
 
-<!-- What changed, why it changed, and the user/reviewer impact. -->
+<!-- State what changed, why it changed, and how it affects users or reviewers. -->
 
 Fixes #
 
-## Change Type
+## Change type
 
 - [ ] Bug fix
 - [ ] Feature
@@ -14,32 +14,34 @@ Fixes #
 - [ ] Build, packaging, or release
 - [ ] Security or privacy
 
-## Affected Area
+## Affected area
 
-- [ ] Background runtime, alarms, SignalR, polling, notifications, downloads, or offscreen/local tasks
+- [ ] Background runtime, alarms, SignalR, polling, notifications, downloads, or offscreen tasks
 - [ ] Popup or dashboard UI
+- [ ] Localization in English and Arabic
 - [ ] Content scripts or platform adapters
 - [ ] Mostaql
 - [ ] Khamsat
 - [ ] Nafezly
-- [ ] AI direct provider mode
+- [ ] Direct AI provider mode
 - [ ] ChatGPT bridge mode
-- [ ] Backend admin broadcast or popup admin-message behavior
+- [ ] Backend admin broadcast or popup admin messages
 - [ ] Storage, backup, import, export, or secret handling
 - [ ] Manifest permissions, host permissions, or generated build output
+- [ ] Backend server under `server/`
 - [ ] Documentation or GitHub metadata
 
-## Release And Store-Review Impact
+## Release and store-review impact
 
-- [ ] No browser permission or host-permission changes
+- [ ] No browser permission or host permission changes
 - [ ] No new network destination
 - [ ] No new stored data, exported data, or backup schema change
 - [ ] No change to supported platform scope
 - [ ] No change to AI provider or ChatGPT bridge behavior
-- [ ] Normal builds remain bridge-first; direct AI remains gated by `WXT_ENABLE_UNSAFE_DIRECT_AI=true`
-- [ ] Store-review notes and privacy text are updated when needed
+- [ ] Standard builds remain ChatGPT bridge only, and direct AI provider mode stays gated by `WXT_ENABLE_UNSAFE_DIRECT_AI=true`
+- [ ] `docs/16-store-review-notes.md` and `PRIVACY.md` are updated when needed
 
-Explain any checked item that is not true:
+Explain any unchecked item above:
 
 ```text
 
@@ -55,21 +57,23 @@ Commands run:
 - [ ] `npm test`
 - [ ] `npm run build`
 - [ ] `npm run lint:firefox`
+- [ ] `npm run test:e2e:chrome`
+- [ ] `npm run test:e2e:firefox`
 - [ ] `dotnet restore server/src/Rasid.Server.sln --locked-mode`
 - [ ] `dotnet build server/src/Rasid.Server.sln -c Release --no-restore`
 - [ ] `dotnet test server/src/Rasid.Server.sln -c Release --no-build`
-- [ ] Backend publish smoke when server release behavior changed: `dotnet publish server/src/Rasid.Server.csproj -c Release --no-restore -o /tmp/rasid-server-publish`
+- [ ] Backend publish smoke check: `dotnet publish server/src/Rasid.Server.csproj -c Release --no-restore -o /tmp/rasid-server-publish`
 
-Manual testing:
+Manual checks:
 
-- [ ] Chrome / Chromium MV3
+- [ ] Chrome MV3
 - [ ] Firefox MV3
 - [ ] Popup
 - [ ] Dashboard
 - [ ] Content script on affected platform
-- [ ] Notifications, realtime, or polling
-- [ ] ChatGPT bridge mode and optional host permission prompt
-- [ ] Unsafe side-build direct provider mode
+- [ ] Notifications, SignalR, or polling
+- [ ] ChatGPT bridge and optional host permission prompt
+- [ ] Direct AI provider mode build (`WXT_ENABLE_UNSAFE_DIRECT_AI=true`)
 - [ ] Backup, import, export, or download flow
 
 Environment:
@@ -80,13 +84,13 @@ Environment:
 
 ## Documentation
 
-- [ ] README updated when public behavior changed
-- [ ] PRIVACY updated when data handling changed
-- [ ] Relevant docs under `docs/` updated
-- [ ] Source-reference docs updated when files, functions, storage keys, or contracts changed
-- [ ] GitHub templates updated when contributor or release workflow changed
+- [ ] `README.md` updated for public behavior changes
+- [ ] `PRIVACY.md` updated for data handling changes
+- [ ] Relevant files under `docs/` updated
+- [ ] Source reference docs under `docs/reference/` updated for file, function, storage key, or contract changes
+- [ ] `.github/` templates updated for contributor or release workflow changes
 - [ ] Not applicable
 
-## Reviewer Notes
+## Reviewer notes
 
-<!-- Risks, tradeoffs, screenshots, logs, skipped checks, or follow-up work reviewers should know about. Do not include secrets or personal data. -->
+<!-- Note risks, tradeoffs, screenshots, skipped checks, or follow-up work. Do not include secrets or personal data. -->
