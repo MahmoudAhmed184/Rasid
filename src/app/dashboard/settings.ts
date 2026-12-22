@@ -395,6 +395,43 @@ export function createSettingsForm(root: Document, options: SettingsFormOptions)
         }
     }
 
+    function ensureUnsafeDirectHelpText(): void {
+        if (!unsafeDirectAiEnabled) {
+            return;
+        }
+
+        const modeHelp = root.getElementById('aiExecutionModeHelp');
+        if (modeHelp instanceof HTMLElement && !modeHelp.dataset.unsafeDirectHelp) {
+            modeHelp.dataset.unsafeDirectHelp = 'true';
+            modeHelp.append(root.createElement('br'));
+            const strong = root.createElement('strong');
+
+            strong.textContent = 'Direct:';
+            modeHelp.append(strong);
+            appendText(
+                modeHelp,
+                ' وضع غير آمن للبناءات الجانبية فقط. مفاتيح BYOK تكون مكشوفة داخل سياق المتصفح بعد منح صلاحية المضيف، ومفاتيح Gemini غير المقيدة تتوقف عن العمل بعد 19 يونيو 2026.'
+            );
+        }
+    }
+
+    function activateTabForField(field: FormField): void {
+        const tabPanel = field.closest<HTMLElement>('.tab-content');
+        if (!tabPanel || !tabPanel.classList.contains('hidden')) {
+            return;
+        }
+
+        const tabButton = root.querySelector<HTMLButtonElement>(
+            `button.nav-item[aria-controls="${tabPanel.id}"]`
+        );
+        if (tabButton) {
+            tabButton.click();
+        } else {
+            tabPanel.classList.remove('hidden');
+            tabPanel.hidden = false;
+        }
+    }
+
     function validateSettingsForm() {
         const mode = (
             unsafeDirectAiEnabled ? String(getFieldValue('aiExecutionMode') ?? 'bridge') : 'bridge'
@@ -402,7 +439,10 @@ export function createSettingsForm(root: Document, options: SettingsFormOptions)
 
         updateAiFieldsVisibility(mode);
 
-        root.querySelectorAll<FormField>('.form-control').forEach(clearFieldValidity);
+        const settingsFields = Array.from(root.querySelectorAll<FormField>('.form-control')).filter(
+            (field) => !field.closest('#promptModal')
+        );
+        settingsFields.forEach(clearFieldValidity);
 
         const intervalField = getField('checkInterval');
         if (intervalField instanceof HTMLInputElement) {
@@ -420,14 +460,13 @@ export function createSettingsForm(root: Document, options: SettingsFormOptions)
             validateDirectAiFields();
         }
 
-        const fields = Array.from(root.querySelectorAll<FormField>('.form-control'));
-
-        for (const field of fields) {
+        for (const field of settingsFields) {
             if (field.disabled) {
                 continue;
             }
 
             if (!field.checkValidity()) {
+                activateTabForField(field);
                 field.setAttribute('aria-invalid', 'true');
                 field.reportValidity();
                 showSaveStatus('راجع الحقل المحدد قبل حفظ الإعدادات.', 'error', false);
@@ -442,6 +481,7 @@ export function createSettingsForm(root: Document, options: SettingsFormOptions)
 
     function apply(settings: Partial<ExtensionSettings>) {
         renderUnsafeDirectAiControls();
+        ensureUnsafeDirectHelpText();
 
         const aiExecutionMode =
             unsafeDirectAiEnabled && settings.aiExecutionMode === 'direct' ? 'direct' : 'bridge';
@@ -529,7 +569,7 @@ export function createSettingsForm(root: Document, options: SettingsFormOptions)
     }
 
     async function ensureDirectAiPermissionBeforeSave(
-        settings: ExtensionSettings
+        settings: Pick<ExtensionSettings, 'aiExecutionMode' | 'aiProvider'>
     ): Promise<boolean> {
         if (!unsafeDirectAiEnabled || settings.aiExecutionMode !== 'direct') {
             return true;
@@ -549,7 +589,7 @@ export function createSettingsForm(root: Document, options: SettingsFormOptions)
     }
 
     async function ensureChatBridgePermissionBeforeSave(
-        settings: ExtensionSettings
+        settings: Pick<ExtensionSettings, 'aiExecutionMode' | 'aiChatUrl'>
     ): Promise<boolean> {
         if (settings.aiExecutionMode !== 'bridge') {
             return true;
@@ -615,17 +655,19 @@ export function createSettingsForm(root: Document, options: SettingsFormOptions)
         let settingsPersisted = false;
 
         try {
+            const draftSettings = collectSettings();
+
+            if (!(await ensureDirectAiPermissionBeforeSave(draftSettings))) {
+                return;
+            }
+
+            if (!(await ensureChatBridgePermissionBeforeSave(draftSettings))) {
+                return;
+            }
+
             const settings = collectSettings(await settingsRepository.get());
             const proposalTemplate =
                 (getField('proposalTemplate') as HTMLTextAreaElement | null)?.value ?? '';
-
-            if (!(await ensureDirectAiPermissionBeforeSave(settings))) {
-                return;
-            }
-
-            if (!(await ensureChatBridgePermissionBeforeSave(settings))) {
-                return;
-            }
 
             await Promise.all([
                 settingsRepository.save(settings),
@@ -662,19 +704,29 @@ export function createSettingsForm(root: Document, options: SettingsFormOptions)
     async function toggleSystemEnabled(input: HTMLInputElement) {
         const checked = input.checked;
         const previous = !checked;
+        let persisted = false;
 
         input.disabled = true;
         input.setAttribute('aria-busy', 'true');
 
         try {
             await settingsRepository.update({ systemEnabled: checked });
+            persisted = true;
             await requestUpdateAlarm();
             await options.onSaved?.();
             showSaveStatus(checked ? 'تم تفعيل المراقبة.' : 'تم إيقاف المراقبة.');
         } catch (error) {
             console.error('Error toggling monitoring:', error);
-            input.checked = previous;
-            showSaveStatus('تعذر تغيير حالة المراقبة. حاول مرة أخرى.', 'error', false);
+            if (!persisted) {
+                input.checked = previous;
+                showSaveStatus('تعذر تغيير حالة المراقبة. حاول مرة أخرى.', 'error', false);
+            } else {
+                showSaveStatus(
+                    'تم حفظ حالة المراقبة، لكن تعذر تحديث خدمة الخلفية. أعد المحاولة إذا لم تتغير الحالة.',
+                    'error',
+                    false
+                );
+            }
         } finally {
             input.disabled = false;
             input.setAttribute('aria-busy', 'false');
@@ -689,14 +741,19 @@ export function createSettingsForm(root: Document, options: SettingsFormOptions)
             const json = JSON.stringify(data, null, 2);
             const blob = new Blob([json], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
+            const link = root.createElement('a');
             const date = new Date().toISOString().split('T')[0];
 
             link.href = url;
             link.download = `rasid_backup_${date}.json`;
-            link.click();
-
-            URL.revokeObjectURL(url);
+            link.style.display = 'none';
+            root.body?.appendChild(link);
+            try {
+                link.click();
+            } finally {
+                link.remove();
+                URL.revokeObjectURL(url);
+            }
             showSaveStatus('تم تجهيز ملف النسخة الاحتياطية.', 'success');
         } catch (error) {
             console.error('Error exporting backup:', error);
@@ -799,6 +856,19 @@ export function createSettingsForm(root: Document, options: SettingsFormOptions)
 
                 showSaveStatus('جاري استيراد النسخة الاحتياطية...', 'info', false);
                 await backupRepository.importAll(data);
+                try {
+                    const importedSettings = await settingsRepository.get();
+                    await requestUpdateAlarm(importedSettings.interval);
+                    if (importedSettings.systemEnabled !== false) {
+                        if (importedSettings.notificationMode === 'polling') {
+                            await requestDisconnectSignalR();
+                        } else {
+                            await requestReconnectSignalR();
+                        }
+                    }
+                } catch (syncError) {
+                    console.warn('Failed to resync background after backup import:', syncError);
+                }
                 showSaveStatus(
                     'تم استيراد النسخة الاحتياطية بنجاح. سيتم إعادة تحميل الصفحة.',
                     'success',

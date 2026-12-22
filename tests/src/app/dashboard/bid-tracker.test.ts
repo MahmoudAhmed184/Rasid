@@ -102,9 +102,9 @@ describe('dashboard bid tracker', () => {
         );
 
         const countdown = document.querySelector<HTMLElement>('.bid-tracker-countdown');
-        expect(countdown?.textContent).toBe('00:00:59');
+        expect(countdown?.textContent).toBe('00:01:00');
         await vi.advanceTimersByTimeAsync(1000);
-        expect(countdown?.textContent).toBe('00:00:58');
+        expect(countdown?.textContent).toBe('00:00:59');
 
         document.getElementById('refreshBidsBtn')?.click();
         await vi.waitFor(() =>
@@ -215,10 +215,12 @@ describe('dashboard bid tracker', () => {
         expect(document.querySelector<HTMLAnchorElement>('.bid-timeline-title')?.href).toBe('#');
         expect(document.querySelector('.bid-timeline-title')?.textContent).toBe('عرض بدون عنوان');
         expect(document.querySelector('.bid-timeline-status')?.textContent).toBe('بانتظار');
-        expect(document.querySelector('.bid-tracker-countdown')?.textContent).toBe('2d 02h 59m');
+        expect(document.querySelector('.bid-tracker-countdown')?.textContent).toBe('2d 03h 00m');
 
         const countdown = document.querySelector<HTMLElement>('.bid-tracker-countdown');
         const bar = document.querySelector<HTMLElement>('.bid-tracker-bar');
+        delete countdown!.dataset.expiresAt;
+        delete bar!.dataset.expiresAt;
         countdown!.dataset.msLeft = 'not-a-number';
         bar!.dataset.msLeft = '0';
 

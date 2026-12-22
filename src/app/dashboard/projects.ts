@@ -94,10 +94,12 @@ export function createTrackedProjectsPanel(root: Document, deps: TrackedProjects
         }
         if (
             rawStatus.includes('مغلق') ||
+            rawStatus.includes('مُغلق') ||
             rawStatus.includes('مكتمل') ||
             rawStatus.includes('ملغى') ||
             rawStatus.toLowerCase().includes('closed') ||
-            rawStatus.toLowerCase().includes('completed')
+            rawStatus.toLowerCase().includes('completed') ||
+            rawStatus.toLowerCase().includes('cancel')
         ) {
             statusClass = 'mj-status-closed';
         }

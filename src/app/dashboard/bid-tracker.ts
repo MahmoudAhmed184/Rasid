@@ -5,6 +5,7 @@ import {
     type MostaqlHomepageBidStats,
     type MostaqlTimelineBid,
 } from '../../platforms/mostaql/bid-tracker';
+import { normalizeSupportedPlatformUrl } from '../../platforms/platform-ids';
 import { t, formatDate, formatTime, getLanguage } from '../../shared/i18n';
 
 function getBidStatusConfig(statusKey: string) {
@@ -131,6 +132,7 @@ export function createBidTracker(root: Document) {
     const statusGrid = root.getElementById('bidsStatusGrid');
     let isBound = false;
     let isLoaded = false;
+    let loadSequence = 0;
     let countdownTimer: number | null = null;
 
     function resetSummaryCards() {
@@ -233,13 +235,21 @@ export function createBidTracker(root: Document) {
         if (!status) {
             return 'bid-status-pending';
         }
-        if (status.includes('مكتمل')) {
+        const lower = status.toLowerCase();
+        if (status.includes('مكتمل') || lower.includes('completed')) {
             return 'bid-status-completed';
         }
-        if (status.includes('مستبعد') || status.includes('مُغلق') || status.includes('مغلق')) {
+        if (
+            status.includes('مستبعد') ||
+            status.includes('مُغلق') ||
+            status.includes('مغلق') ||
+            lower.includes('rejected') ||
+            lower.includes('excluded') ||
+            lower.includes('closed')
+        ) {
             return 'bid-status-rejected';
         }
-        if (status.includes('انتظار')) {
+        if (status.includes('انتظار') || lower.includes('pending')) {
             return 'bid-status-pending';
         }
         return 'bid-status-pending';
@@ -345,10 +355,12 @@ export function createBidTracker(root: Document) {
         }
 
         const fragment = root.createDocumentFragment();
+        const renderNow = Date.now();
 
         for (const [index, bid] of bids.entries()) {
             const percentage = Math.min(100, Math.round((bid.ageMs / MOSTAQL_BID_WINDOW_MS) * 100));
             const color = getCountdownColor(percentage);
+            const expiresAt = renderNow + Math.max(0, bid.msLeft);
             const appliedDate = formatDate(bid.published, {
                 day: 'numeric',
                 month: 'short',
@@ -375,11 +387,14 @@ export function createBidTracker(root: Document) {
             const header = root.createElement('div');
             header.className = 'bid-timeline-header';
 
+            const safeUrl = normalizeSupportedPlatformUrl(bid.url);
             const titleLink = root.createElement('a');
             titleLink.className = 'bid-timeline-title';
-            titleLink.href = bid.url || '#';
-            titleLink.target = '_blank';
-            titleLink.rel = 'noreferrer';
+            titleLink.href = safeUrl ?? '#';
+            if (safeUrl) {
+                titleLink.target = '_blank';
+                titleLink.rel = 'noopener noreferrer';
+            }
             titleLink.textContent = bid.title || t('bids.untitled_bid');
 
             const status = root.createElement('span');
@@ -420,6 +435,7 @@ export function createBidTracker(root: Document) {
             const progressFill = root.createElement('div');
             progressFill.className = 'bid-progress-fill bid-tracker-bar';
             progressFill.dataset.msLeft = String(bid.msLeft);
+            progressFill.dataset.expiresAt = String(expiresAt);
             progressFill.style.width = `${percentage}%`;
             progressFill.style.background = color;
 
@@ -428,6 +444,7 @@ export function createBidTracker(root: Document) {
             const countdown = root.createElement('span');
             countdown.className = 'bid-countdown bid-tracker-countdown';
             countdown.dataset.msLeft = String(bid.msLeft);
+            countdown.dataset.expiresAt = String(expiresAt);
             countdown.style.color = color;
             countdown.textContent = formatCountdown(bid.msLeft);
 
@@ -450,18 +467,30 @@ export function createBidTracker(root: Document) {
     function startCountdowns() {
         clearCountdowns();
 
-        const updateAll = () => {
-            root.querySelectorAll<HTMLElement>('.bid-tracker-countdown').forEach((element) => {
-                let msLeft = Number.parseInt(element.dataset.msLeft ?? '0', 10);
+        const computeMsLeft = (element: HTMLElement): number => {
+            const rawExpiresAt = Number.parseInt(element.dataset.expiresAt ?? '', 10);
+            if (Number.isFinite(rawExpiresAt)) {
+                return Math.max(0, rawExpiresAt - Date.now());
+            }
 
-                if (Number.isNaN(msLeft) || msLeft <= 0) {
+            const rawMsLeft = Number.parseInt(element.dataset.msLeft ?? '0', 10);
+            return Number.isFinite(rawMsLeft) ? Math.max(0, rawMsLeft) : 0;
+        };
+
+        const updateAll = () => {
+            let activeCount = 0;
+
+            root.querySelectorAll<HTMLElement>('.bid-tracker-countdown').forEach((element) => {
+                const msLeft = computeMsLeft(element);
+                element.dataset.msLeft = String(msLeft);
+
+                if (msLeft <= 0) {
                     element.textContent = t('bids.available_now');
                     element.style.color = 'var(--success)';
                     return;
                 }
 
-                msLeft -= 1000;
-                element.dataset.msLeft = String(msLeft);
+                activeCount += 1;
                 element.textContent = formatCountdown(msLeft);
 
                 const percentage = Math.min(
@@ -472,16 +501,14 @@ export function createBidTracker(root: Document) {
             });
 
             root.querySelectorAll<HTMLElement>('.bid-tracker-bar').forEach((element) => {
-                let msLeft = Number.parseInt(element.dataset.msLeft ?? '0', 10);
+                const msLeft = computeMsLeft(element);
+                element.dataset.msLeft = String(msLeft);
 
-                if (Number.isNaN(msLeft) || msLeft <= 0) {
+                if (msLeft <= 0) {
                     element.style.width = '100%';
                     element.style.background = 'var(--success)';
                     return;
                 }
-
-                msLeft -= 1000;
-                element.dataset.msLeft = String(msLeft);
 
                 const percentage = Math.min(
                     100,
@@ -490,27 +517,51 @@ export function createBidTracker(root: Document) {
                 element.style.width = `${percentage}%`;
                 element.style.background = getCountdownColor(percentage);
             });
+
+            if (activeCount === 0) {
+                clearCountdowns();
+            }
         };
 
         updateAll();
-        countdownTimer = window.setInterval(updateAll, 1000);
+        if (root.querySelector('.bid-tracker-countdown')) {
+            countdownTimer = window.setInterval(updateAll, 1000);
+        }
     }
 
     async function load() {
+        const sequence = ++loadSequence;
+        const refreshButton = root.getElementById('refreshBidsBtn') as HTMLButtonElement | null;
+        if (refreshButton) {
+            refreshButton.disabled = true;
+            refreshButton.setAttribute('aria-busy', 'true');
+        }
+
         showLoadingState();
 
         try {
             const { homepageStats, stats } = await loadMostaqlBidTrackerData();
+            if (sequence !== loadSequence) {
+                return;
+            }
             renderSummary(stats, homepageStats);
             renderStatusCards(stats.byStatus, stats.total30d);
             renderTimeline(stats.bids);
             startCountdowns();
             isLoaded = true;
         } catch (error) {
+            if (sequence !== loadSequence) {
+                return;
+            }
             const message = error instanceof Error ? error.message : t('common.unknown_error');
             console.error('Bid tracker load failed:', error);
             showErrorState(message);
             isLoaded = false;
+        } finally {
+            if (sequence === loadSequence && refreshButton) {
+                refreshButton.disabled = false;
+                refreshButton.setAttribute('aria-busy', 'false');
+            }
         }
     }
 

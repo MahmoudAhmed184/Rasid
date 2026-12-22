@@ -52,6 +52,7 @@ export function createPromptManager(root: Document, options: PromptManagerOption
         const label = `${actionLabel}: ${prompt.title}`;
 
         button.dataset.index = String(index);
+        button.dataset.promptId = prompt.id;
         button.className = `btn-icon ${buttonClassName}${
             buttonClassName.includes('delete') ? ' danger' : ''
         }`;
@@ -224,11 +225,13 @@ export function createPromptManager(root: Document, options: PromptManagerOption
             titleField.value = prompt.title;
             contentField.value = prompt.content;
             promptIdField.value = String(index);
+            promptIdField.dataset.promptId = prompt.id;
         } else {
             modalTitle.textContent = t('prompts.modal_add_title');
             titleField.value = '';
             contentField.value = '';
             promptIdField.value = '-1';
+            delete promptIdField.dataset.promptId;
         }
 
         modal.classList.remove('hidden');
@@ -238,30 +241,38 @@ export function createPromptManager(root: Document, options: PromptManagerOption
         setBackgroundInert(true);
     }
 
-    async function editPrompt(index: number) {
+    async function editPrompt(index: number, promptId?: string) {
         const prompts = await options.promptRepository.list();
-        const prompt = prompts[index];
+        const prompt =
+            (promptId ? prompts.find((entry) => entry.id === promptId) : undefined) ??
+            prompts[index];
 
         if (prompt) {
-            openModal(prompt, index);
+            openModal(prompt, prompts.indexOf(prompt));
         }
     }
 
-    async function deletePrompt(index: number) {
+    async function deletePrompt(index: number, promptId?: string) {
         if (!window.confirm(t('prompts.delete_confirm'))) {
             return;
         }
 
-        const prompts = await options.promptRepository.list();
-        const prompt = prompts[index];
+        try {
+            const prompts = await options.promptRepository.list();
+            const prompt =
+                (promptId ? prompts.find((entry) => entry.id === promptId) : undefined) ??
+                prompts[index];
 
-        if (!prompt) {
-            return;
+            if (!prompt) {
+                return;
+            }
+
+            const nextPrompts = await options.promptRepository.remove(prompt.id);
+            render(nextPrompts);
+            options.onSaved?.();
+        } catch (error) {
+            console.error('Error deleting prompt:', error);
         }
-
-        const nextPrompts = await options.promptRepository.remove(prompt.id);
-        render(nextPrompts);
-        options.onSaved?.();
     }
 
     async function saveFromModal() {
@@ -273,9 +284,15 @@ export function createPromptManager(root: Document, options: PromptManagerOption
             return;
         }
 
+        const saveBtn = root.getElementById('confirmSavePrompt') as HTMLButtonElement | null;
+        if (saveBtn?.disabled) {
+            return;
+        }
+
         const title = titleField.value.trim();
         const content = contentField.value.trim();
         const index = Number.parseInt(promptIdField.value, 10);
+        const storedPromptId = promptIdField.dataset.promptId;
 
         clearModalValidation();
 
@@ -293,14 +310,22 @@ export function createPromptManager(root: Document, options: PromptManagerOption
             return;
         }
 
-        const prompts = await options.promptRepository.list();
-        const existingPrompt = index >= 0 ? prompts[index] : null;
-
-        if (index >= 0 && !existingPrompt) {
-            return;
+        if (saveBtn) {
+            saveBtn.disabled = true;
+            saveBtn.setAttribute('aria-busy', 'true');
         }
 
         try {
+            const prompts = await options.promptRepository.list();
+            const existingPrompt =
+                (storedPromptId
+                    ? prompts.find((entry) => entry.id === storedPromptId)
+                    : undefined) ?? (index >= 0 ? prompts[index] : null);
+
+            if ((storedPromptId || index >= 0) && !existingPrompt) {
+                return;
+            }
+
             await options.promptRepository.save({
                 id: existingPrompt?.id,
                 title,
@@ -313,6 +338,11 @@ export function createPromptManager(root: Document, options: PromptManagerOption
         } catch (error) {
             console.error('Error saving prompt:', error);
             showModalStatus(t('prompts.error_save_failed'));
+        } finally {
+            if (saveBtn) {
+                saveBtn.disabled = false;
+                saveBtn.setAttribute('aria-busy', 'false');
+            }
         }
     }
 
@@ -393,12 +423,18 @@ export function createPromptManager(root: Document, options: PromptManagerOption
             const deleteButton = target?.closest<HTMLButtonElement>('.btn-delete-prompt');
 
             if (editButton) {
-                void editPrompt(Number.parseInt(editButton.dataset.index ?? '-1', 10));
+                void editPrompt(
+                    Number.parseInt(editButton.dataset.index ?? '-1', 10),
+                    editButton.dataset.promptId
+                );
                 return;
             }
 
             if (deleteButton) {
-                void deletePrompt(Number.parseInt(deleteButton.dataset.index ?? '-1', 10));
+                void deletePrompt(
+                    Number.parseInt(deleteButton.dataset.index ?? '-1', 10),
+                    deleteButton.dataset.promptId
+                );
             }
         });
 

@@ -144,6 +144,7 @@ export function applyDashboardTranslations(root: Document, lang: AppLanguage): v
 
     const aiHelpEl = findEl('#aiExecutionModeHelp');
     if (aiHelpEl) {
+        delete aiHelpEl.dataset.unsafeDirectHelp;
         aiHelpEl.replaceChildren();
         const strong = root.createElement('strong');
         strong.textContent = 'Bridge: ';

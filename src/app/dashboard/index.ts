@@ -87,8 +87,7 @@ function createDashboardApp(root: Document, deps: DashboardDependencies) {
             void connectionPanel.load();
         },
         onLanguageChanged: (newLang) => {
-            applyDashboardTranslations(root, newLang);
-            void loadData();
+            void refreshLocalizedViews(newLang);
         },
     });
     const promptManager = createPromptManager(root, {
@@ -103,6 +102,30 @@ function createDashboardApp(root: Document, deps: DashboardDependencies) {
             }
         },
     });
+
+    async function refreshLocalizedViews(lang: AppLanguage) {
+        applyDashboardTranslations(root, lang);
+        const langSelect = getElement<HTMLSelectElement>(root, 'settingsLanguageSelect');
+        if (langSelect) {
+            langSelect.value = lang;
+        }
+
+        const [overview, trackedProjects, prompts] = await Promise.all([
+            deps.monitoringRepository.getOverview(),
+            deps.trackingRepository.list(),
+            deps.promptRepository.list(),
+        ]);
+
+        const visibleTrackedProjects = [...trackedProjects].sort((left, right) =>
+            String(right.lastChecked ?? '').localeCompare(String(left.lastChecked ?? ''))
+        );
+
+        updateOverviewStats(root, overview.stats, visibleTrackedProjects.length);
+        trackedProjectsPanel.render(visibleTrackedProjects);
+        promptManager.render(prompts);
+        await connectionPanel.load();
+        void bidTracker.refreshIfLoaded();
+    }
 
     async function loadData() {
         const [overview, settings, trackedProjects, proposalTemplate, prompts] = await Promise.all([
@@ -148,17 +171,17 @@ function createDashboardApp(root: Document, deps: DashboardDependencies) {
 
         root.getElementById('langToggleBtn')?.addEventListener('click', () => {
             void (async () => {
-                const nextLang: AppLanguage = getLanguage() === 'ar' ? 'en' : 'ar';
-                setLanguage(nextLang);
-                if (deps.settingsRepository.setLanguage) {
-                    await deps.settingsRepository.setLanguage(nextLang);
+                try {
+                    const nextLang: AppLanguage = getLanguage() === 'ar' ? 'en' : 'ar';
+                    if (deps.settingsRepository.setLanguage) {
+                        await deps.settingsRepository.setLanguage(nextLang);
+                    }
+                    await deps.settingsRepository.update({ language: nextLang });
+                    setLanguage(nextLang);
+                    await refreshLocalizedViews(nextLang);
+                } catch (error) {
+                    console.error('[dashboard] failed to switch language:', error);
                 }
-                await deps.settingsRepository.update({ language: nextLang });
-                applyDashboardTranslations(root, nextLang);
-                const currentSettings = await deps.settingsRepository.get();
-                settingsForm.apply({ ...currentSettings, language: nextLang });
-                await Promise.all([loadData(), connectionPanel.load()]);
-                void bidTracker.refreshIfLoaded();
             })();
         });
 

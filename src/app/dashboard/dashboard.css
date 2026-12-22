@@ -750,8 +750,27 @@ html[dir='ltr'] .switch input:checked + .slider::before {
 
 body:has(#filters-tab:not(.hidden)) .sticky-footer,
 body:has(#proposals-tab:not(.hidden)) .sticky-footer,
-body:has(#settings-tab:not(.hidden)) .sticky-footer {
+body:has(#settings-tab:not(.hidden)) .sticky-footer,
+body:has(.save-status.is-visible) .sticky-footer {
     display: flex;
+}
+
+body:not(:has(#filters-tab:not(.hidden), #proposals-tab:not(.hidden), #settings-tab:not(.hidden)))
+    .sticky-footer
+    #saveAllBtn {
+    display: none;
+}
+
+.text-success {
+    color: var(--success);
+}
+
+.text-warning {
+    color: var(--warning);
+}
+
+.text-danger {
+    color: var(--danger);
 }
 
 .save-status {
