@@ -1,196 +1,205 @@
-# Source Reference: App Dashboard
+# Source reference: app dashboard
 
-Runtime context: extension dashboard/options page.
+All modules in this document run in the extension dashboard and options page.
 
 ## `src/app/dashboard/index.ts`
 
-Purpose: dashboard composition and lifecycle.
+This module composes the dashboard controllers, loads initial state, switches active language, and cleans up timers on unload.
 
-Key imports: dashboard CSS, icon shim CSS, bid tracker, connection panel, prompt manager, tracked projects panel, settings form, tabs, repository types.
+### Exports
 
-Exports:
+- `bootstrapDashboard(root = document, deps)`.
 
-- `bootstrapDashboard()`
+### Functions
 
-Functions:
+| Function                                         | Purpose                                                                  | Inputs                                | Outputs             | Side effects, errors, and security                                                           |
+| ------------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------- |
+| `getElement(root, id)`                           | Looks up a typed element by ID.                                          | document, element ID                  | element or `null`   | DOM helper.                                                                                  |
+| `formatLastCheckTime(value)`                     | Formats `stats.lastCheck` using `formatTime()`.                          | date string, `null`, or `undefined`   | string              | Returns `'-'` when missing or invalid.                                                       |
+| `updateOverviewStats(root, stats, trackedCount)` | Updates overview counter elements.                                       | document, stats object, tracked count | `void`              | Writes `textContent` on `stat-today`, `stat-total`, and `stat-last-time`.                    |
+| `createDashboardApp(root, deps)`                 | Builds subcontrollers and returns `{ init, destroy }`.                   | document, `DashboardDependencies`     | `{ init, destroy }` | Wires connection, tracked projects, settings, prompts, bid tracker, and tab controllers.     |
+| `refreshLocalizedViews(lang)` inner              | Reapplies translations and refreshes visible dashboard sections.         | `AppLanguage`                         | `Promise<void>`     | Updates `#settingsLanguageSelect`, overview, projects, prompts, connection, and loaded bids. |
+| `loadData()` inner                               | Loads overview, settings, tracked projects, template, prompts, and lang. | none                                  | `Promise<void>`     | Calls `setLanguage()` and `applyDashboardTranslations()` before rendering state.             |
+| `init()` inner                                   | Binds controllers, language toggle button, and initial loads.            | none                                  | `Promise<void>`     | Toggles `'ar'` and `'en'` on `#langToggleBtn`, persists via settings repository, refreshes.  |
+| `destroy()` inner                                | Stops dashboard timers.                                                  | none                                  | `void`              | Calls `bidTracker.destroy()` and `settingsForm.destroy()`.                                   |
+| `bootstrapDashboard(root, deps)`                 | Starts the dashboard app and binds `beforeunload` cleanup.               | optional document, dependencies       | `void`              | Calls `app.init()` and attaches a once-only `beforeunload` listener calling `app.destroy()`. |
 
-| Function                         | Purpose                                                  | Inputs                      | Outputs             | Side effects, errors, security                                 |
-| -------------------------------- | -------------------------------------------------------- | --------------------------- | ------------------- | -------------------------------------------------------------- |
-| `getElement(id)`                 | Reads an element by ID from global document.             | element ID                  | element or `null`   | DOM lookup helper.                                             |
-| `updateOverviewStats(stats)`     | Updates overview statistic text.                         | stats-like object           | `void`              | Writes text content only.                                      |
-| `createDashboardApp(root, deps)` | Creates dashboard subcontrollers and lifecycle API.      | document, repositories      | `{ init, destroy }` | Boots connection, tracking, settings, prompts, bids, and tabs. |
-| `loadData()` inside app          | Loads overview, tracked projects, and proposal template. | none                        | `Promise<void>`     | Reads repositories and updates DOM controls.                   |
-| `init()` inside app              | Initializes dashboard once.                              | none                        | `Promise<void>`     | Binds controllers and loads data.                              |
-| `destroy()` inside app           | Cleans up dashboard timers/controllers.                  | none                        | `void`              | Calls settings, bid tracker, and tab destroy functions.        |
-| `bootstrapDashboard(root, deps)` | Creates and initializes dashboard app.                   | optional root, dependencies | `void`              | Logs initialization errors and destroys app on page unload.    |
+`DashboardDependencies` accepts picked methods from `backupRepository`, `monitoringRepository`, `promptRepository`, `proposalRepository`, `settingsRepository` (with optional `getLanguage` and `setLanguage`), and `trackingRepository`.
+
+## `src/app/dashboard/i18n.ts`
+
+This module applies Arabic and English translations across the dashboard DOM.
+
+### Exports
+
+- `applyDashboardTranslations(root, lang)`.
+
+This module applies these updates to the dashboard DOM.
+
+- Sets `root.documentElement.lang` and `root.documentElement.dir` via `getDirection(lang)`.
+- Sets `root.title` to `t('app.dashboard_title')`.
+- Translates sidebar labels, language button text, overview, bids tracker, filters, prompts, proposals, settings, sticky footer, and prompt modal strings.
+- Clears `dataset.unsafeDirectHelp` on `#aiExecutionModeHelp` when rewriting its text so `settings.ts` can re-append unsafe direct-mode help text when enabled.
+- Uses `textContent`, `createElement`, and `createTextNode` instead of raw HTML strings.
 
 ## `src/app/dashboard/settings.ts`
 
-Purpose: settings, backup, notification-test, sound-test, global toggle, and proposal-template form controller.
+This module manages settings, validation, ChatGPT and unsafe direct-AI host permissions, global monitoring toggle, test diagnostics, language selection, and JSON backup import and export.
 
-Important constants:
+### Constants
 
-- `PLATFORM_FIELD_IDS`: Mostaql, Khamsat, Nafezly dashboard field IDs.
-- `SUPPORTED_BACKUP_SCHEMA_VERSION = 1`
-- `MAX_BACKUP_IMPORT_BYTES = 5 * 1024 * 1024`
-- `BACKUP_RECOGNIZED_KEYS`: accepted backup content keys.
-- `LEGACY_SENSITIVE_BACKUP_KEYS`: `aiApiKeySecret`, `pendingChatGptPrompt`.
-- unsafe direct controls are rendered only when `WXT_ENABLE_UNSAFE_DIRECT_AI=true`.
+This module defines these constants.
 
-Exports:
+- `PLATFORM_FIELD_IDS` maps `mostaql`, `khamsat`, and `nafezly` to their checkbox IDs.
+- `SUPPORTED_BACKUP_SCHEMA_VERSION = 1`.
+- `MAX_BACKUP_IMPORT_BYTES = 5 * 1024 * 1024`.
+- `BACKUP_RECOGNIZED_KEYS` lists `settings`, `seenJobs`, `recentJobs`, `stats`, `trackedProjects`, `prompts`, `proposalTemplate`, `notificationsEnabled`, `runtime`, `mostaql_pending_autofill`, `khamsat_pending_autofill`, and `nafezly_pending_autofill`.
+- `LEGACY_SENSITIVE_BACKUP_KEYS` lists `aiApiKeySecret` and `pendingChatGptPrompt`.
 
-- `createSettingsForm()`
+Unsafe direct AI controls render only when `import.meta.env.WXT_ENABLE_UNSAFE_DIRECT_AI === 'true'`.
 
-Functions:
+### Exports
 
-| Function                                             | Purpose                                                                                      | Inputs                                         | Outputs                                   | Side effects, errors, security                                                                                  |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `isRecord(value)`                                    | Checks object payloads.                                                                      | unknown                                        | type guard                                | Used by backup validation.                                                                                      |
-| `countArrayItems(value)`                             | Counts array values safely.                                                                  | unknown                                        | number                                    | Used in backup preview.                                                                                         |
-| `countObjectItems(value)`                            | Counts object values safely.                                                                 | unknown                                        | number                                    | Used in backup preview.                                                                                         |
-| `createSettingsForm(root, options)`                  | Creates the dashboard settings controller.                                                   | document, repositories, optional save callback | controller with `load`, `bind`, `destroy` | Owns settings DOM reads/writes, validation, backup import/export, test notification/sound, and status messages. |
-| `getField(id)` inner                                 | Returns typed form field.                                                                    | ID                                             | form field or `null`                      | Avoids unsafe casts.                                                                                            |
-| `getButton(id)` inner                                | Returns typed button.                                                                        | ID                                             | button or `null`                          | Used for busy states.                                                                                           |
-| `getFieldValue(id)` inner                            | Reads checkbox/value state.                                                                  | ID                                             | boolean/string/undefined                  | Handles checkboxes specially.                                                                                   |
-| `setFieldValue(id, value)` inner                     | Writes checkbox/value state.                                                                 | ID, value                                      | `void`                                    | Updates dashboard controls.                                                                                     |
-| `appendText(parent, text)` inner                     | Appends text node to generated help content.                                                 | element, text                                  | `void`                                    | Used by unsafe direct-mode help rendering.                                                                      |
-| `createFormGroup(labelText, field, helpText?)` inner | Creates generated direct-mode form group.                                                    | label, field, help text                        | element                                   | Used only for unsafe direct controls.                                                                           |
-| `renderUnsafeDirectAiControls()` inner               | Adds direct provider/model/key/system prompt controls when the unsafe build flag is enabled. | none                                           | `void`                                    | Adds direct option, warning help text, and fields; skipped in normal builds.                                    |
-| `parseNumberValue(value)` inner                      | Parses numeric field values.                                                                 | unknown                                        | number                                    | Returns `0` for non-finite values.                                                                              |
-| `showSaveStatus(tone, message, options?)` inner      | Shows live dashboard save/action status.                                                     | tone, text, optional persistence               | `void`                                    | Updates `role=status` area and timer.                                                                           |
-| `setButtonBusy(button, busy)` inner                  | Toggles pending state.                                                                       | button, boolean                                | `void`                                    | Sets disabled and `aria-busy`.                                                                                  |
-| `updateAiFieldsVisibility(mode)` inner               | Shows/hides bridge/direct AI fields.                                                         | AI execution mode                              | `void`                                    | Updates required attributes and hidden state.                                                                   |
-| `clearFieldValidity(field)` inner                    | Clears custom validity and invalid markers.                                                  | field                                          | `void`                                    | UI validation state cleanup.                                                                                    |
-| `validateAiChatUrl(field)` inner                     | Validates allowed ChatGPT bridge URL.                                                        | input field                                    | boolean                                   | Rejects non-HTTPS or unsupported hosts.                                                                         |
-| `validateDirectAiFields()` inner                     | Validates model/API-key in direct mode.                                                      | none                                           | boolean                                   | Requires model and API key only when direct mode is selected.                                                   |
-| `validateSettingsForm()` inner                       | Runs native and custom validation.                                                           | none                                           | boolean                                   | Prevents invalid settings save.                                                                                 |
-| `apply(settings)` inner                              | Applies settings into DOM fields.                                                            | settings patch                                 | `void`                                    | Writes form state and AI visibility.                                                                            |
-| `collectSettings(baseSettings)` inner                | Builds an `ExtensionSettings` object from form state.                                        | base settings                                  | `ExtensionSettings`                       | Reads platform toggles and filters.                                                                             |
-| `ensureDirectAiPermissionBeforeSave(settings)` inner | Requests selected provider host permission for unsafe direct mode.                           | settings                                       | `Promise<boolean>`                        | Uses dynamic import of direct-AI permission helper; blocks save when permission is denied.                      |
-| `saveAll(button?)` inner                             | Saves settings and proposal template.                                                        | optional button                                | `Promise<void>`                           | Calls repositories, updates alarm through background message, reports errors.                                   |
-| `toggleSystemEnabled(input)` inner                   | Saves global enable/disable switch.                                                          | checkbox                                       | `Promise<void>`                           | Rolls back UI on failure.                                                                                       |
-| `exportBackup(button?)` inner                        | Downloads JSON backup.                                                                       | optional button                                | `Promise<void>`                           | Creates Blob URL and temporary anchor named `rasid_backup_<date>.json`; revokes URL.                            |
-| `createBackupImportSummary(snapshot)` inner          | Validates and summarizes backup payload.                                                     | unknown parsed JSON                            | summary string                            | Rejects unsupported schema/unrecognized content; flags sensitive legacy fields.                                 |
-| `isSupportedBackupFile(file)` inner                  | Checks selected backup file size/type.                                                       | `File`                                         | boolean                                   | Enforces max 5 MiB size.                                                                                        |
-| `importBackup(event)` inner                          | Reads, previews, confirms, and imports backup.                                               | input change event                             | `void`                                    | Uses FileReader, `window.confirm`, repository import, status messages.                                          |
-| `bind()` inner                                       | Registers dashboard settings listeners.                                                      | none                                           | `void`                                    | Adds click/change listeners for settings, backup, tests, and AI mode.                                           |
-| `destroy()` inner                                    | Clears status timer.                                                                         | none                                           | `void`                                    | Cleanup for dashboard teardown.                                                                                 |
+- `createSettingsForm(root, options)` returning `{ apply, bind, destroy, showSaveStatus }`.
 
-Browser APIs touched: `Blob`, `URL.createObjectURL`, `URL.revokeObjectURL`, `FileReader`, `window.confirm`, background runtime messages.
+### Functions
+
+| Function                                               | Purpose                                                                     | Inputs                               | Outputs             | Side effects, errors, and security                                                                          |
+| ------------------------------------------------------ | --------------------------------------------------------------------------- | ------------------------------------ | ------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `isRecord(value)`                                      | Checks for a non-null, non-array object.                                    | unknown                              | type guard          | Used by backup validation.                                                                                  |
+| `countArrayItems(value)`                               | Returns array length or `0`.                                                | unknown                              | number              | Used in backup import summaries.                                                                            |
+| `countObjectItems(value)`                              | Returns object key count or `0`.                                            | unknown                              | number              | Used in backup import summaries.                                                                            |
+| `renderUnsafeDirectAiControls()` inner                 | Injects direct provider fields when the unsafe build flag is enabled.       | none                                 | `void`              | Adds `direct` option, warning text, provider, model, password API key, and system prompt fields.            |
+| `ensureUnsafeDirectHelpText()` inner                   | Restores unsafe direct-mode warning text after translation updates.         | none                                 | `void`              | Checks `dataset.unsafeDirectHelp` on `#aiExecutionModeHelp`.                                                |
+| `showSaveStatus(message, tone, autoHide)` inner        | Updates `#saveStatus` with tone, `aria-live`, and optional 3,500 ms timer.  | message, tone, auto-hide boolean     | `void`              | Uses `'assertive'` for errors and `'polite'` otherwise.                                                     |
+| `setButtonBusy(button, busy)` inner                    | Sets `disabled` and `aria-busy` on a button.                                | button or `null`, boolean            | `void`              | Prevents duplicate async clicks.                                                                            |
+| `updateAiFieldsVisibility(mode)` inner                 | Toggles bridge and direct settings visibility, `disabled`, and `required`.  | `AiExecutionMode`                    | `void`              | Keeps direct controls disabled unless `unsafeDirectAiEnabled` is true and mode is `'direct'`.               |
+| `validateAiChatUrl(field)` inner                       | Validates that the bridge URL uses `https:` on an allowed ChatGPT host.     | `HTMLInputElement`                   | `void`              | Calls `setCustomValidity()` on invalid input.                                                               |
+| `validateDirectAiFields()` inner                       | Requires non-empty model and API key in direct mode.                        | none                                 | `void`              | Calls `setCustomValidity()` on `#aiModel` and `#aiApiKey`.                                                  |
+| `activateTabForField(field)` inner                     | Switches to the tab panel containing an invalid hidden field.               | `FormField`                          | `void`              | Clicks the matching `.nav-item[aria-controls=...]` button so `reportValidity()` can focus the field.        |
+| `validateSettingsForm()` inner                         | Validates all `.form-control` fields outside `#promptModal`.                | none                                 | boolean             | Enforces polling bounds `[1, 30]`, activates hidden tabs on failure, and marks `aria-invalid`.              |
+| `apply(settings)` inner                                | Populates dashboard fields from settings and checks ChatGPT permission.     | partial `ExtensionSettings`          | `void`              | Updates AI field visibility and calls `updateChatGptPermissionStatus()`.                                    |
+| `collectSettings(baseSettings)` inner                  | Reads DOM controls into an `ExtensionSettings` object.                      | optional partial `ExtensionSettings` | `ExtensionSettings` | Forces `'bridge'` when the unsafe flag is off. Preserves `sound` and `minClientAge`.                        |
+| `ensureDirectAiPermissionBeforeSave(settings)` inner   | Requests optional host permission for the selected direct AI provider.      | provider mode and ID                 | `Promise<boolean>`  | Calls `requestAiProviderHostPermission()`. Blocks save if denied.                                           |
+| `ensureChatBridgePermissionBeforeSave(settings)` inner | Checks or requests optional ChatGPT host permission before saving.          | mode and chat URL                    | `Promise<boolean>`  | Calls `hasChatBridgePermission()` and `requestChatBridgePermission()`. Blocks save if denied or errored.    |
+| `updateChatGptPermissionStatus(chatUrl?)` inner        | Displays whether ChatGPT host permission is granted or required.            | optional URL string                  | `Promise<void>`     | Updates `#chatGptPermissionStatus` using `t()`.                                                             |
+| `saveAll(button?)` inner                               | Validates, checks permissions, saves, updates alarm, and syncs SignalR.     | optional button                      | `Promise<void>`     | Sends `requestUpdateAlarm()`, then `requestDisconnectSignalR()` or `requestReconnectSignalR()`.             |
+| `toggleSystemEnabled(input)` inner                     | Saves the global monitoring switch and notifies the background.             | `HTMLInputElement`                   | `Promise<void>`     | Reverts checkbox only when storage write fails before `requestUpdateAlarm()`.                               |
+| `exportBackup(button?)` inner                          | Exports backup JSON as `rasid_backup_<YYYY-MM-DD>.json`.                    | optional button                      | `Promise<void>`     | Creates a `Blob` URL, triggers a temporary anchor click, and revokes the URL in `finally`.                  |
+| `createBackupImportSummary(snapshot)` inner            | Validates schema version and recognized keys and builds a confirm prompt.   | unknown JSON value                   | string              | Throws on unsupported version or unrecognized payload. Flags legacy keys and API keys.                      |
+| `isSupportedBackupFile(file)` inner                    | Requires a `.json` filename and size at most 5 MiB.                         | `File`                               | boolean             | Guard before `FileReader.readAsText()`.                                                                     |
+| `importBackup(event)` inner                            | Reads, confirms, imports, resyncs background, and reloads after 900 ms.     | input change event                   | `void`              | Uses `FileReader` and `window.confirm`. Resyncs alarm and SignalR state after import.                       |
+| `handleGrantChatGptPermission(button)` inside `bind`   | Validates `#aiChatUrl` and requests optional ChatGPT host permission.       | `HTMLButtonElement`                  | `Promise<void>`     | Updates `#chatGptPermissionStatus` and save status toast.                                                   |
+| `bind()` inner                                         | Wires save, diagnostics, toggle, AI mode, URL, language, and backup events. | none                                 | `void`              | Logs elapsed time for `testNotificationBtn` and `testSoundBtn`. Calls `onLanguageChanged` on select change. |
+| `destroy()` inner                                      | Clears the status hide timer.                                               | none                                 | `void`              | Cleanup on page unload.                                                                                     |
 
 ## `src/app/dashboard/prompts.ts`
 
-Purpose: dashboard prompt manager and accessible prompt editor modal.
+This module manages the prompt template card list and the accessible prompt editor modal.
 
-Exports:
+### Exports
 
-- `createPromptManager()`
+- `createPromptManager(root, options)` returning `{ bind, render }`.
 
-Functions:
+### Functions
 
-| Function                                            | Purpose                                               | Inputs                                         | Outputs                                   | Side effects, errors, security                         |
-| --------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------- | ----------------------------------------- | ------------------------------------------------------ |
-| `createPromptManager(root, options)`                | Creates prompt list/modal controller.                 | document, prompt repository, optional callback | controller with `load`, `bind`, `destroy` | Reads/writes prompt templates and manages modal focus. |
-| `createPromptEmptyState()` inner                    | Creates empty prompt message.                         | none                                           | paragraph                                 | Text-only DOM creation.                                |
-| `createIconButton(prompt, index, ...)` inner        | Creates edit/delete icon button.                      | prompt, index, icon/action metadata            | button                                    | Adds accessible label.                                 |
-| `createPromptCard(prompt, index)` inner             | Builds one prompt card.                               | prompt, index                                  | card                                      | Renders prompt text with `textContent`.                |
-| `setBackgroundInert(isInert)` inner                 | Marks dashboard background inert while modal is open. | boolean                                        | `void`                                    | Uses `inert` when available and `aria-hidden`.         |
-| `getFocusableModalElements()` inner                 | Finds modal focus targets.                            | none                                           | elements                                  | Used for focus trap.                                   |
-| `clearFieldError()` / `setFieldError()` inner       | Manage prompt validation messages.                    | field and error elements                       | `void`                                    | Sets ARIA invalid/describedby.                         |
-| `clearModalValidation()` inner                      | Clears modal errors/status.                           | none                                           | `void`                                    | UI state cleanup.                                      |
-| `showModalStatus(message)` inner                    | Shows prompt modal status.                            | text                                           | `void`                                    | Live/status UI.                                        |
-| `focusInitialModalField()` inner                    | Focuses initial modal field.                          | none                                           | `void`                                    | Accessibility behavior.                                |
-| `openModal(prompt?, index?)` / `closeModal()` inner | Opens/closes modal and restores focus.                | optional prompt/index                          | `void`                                    | Traps/restores focus, handles backdrop state.          |
-| `editPrompt(index)` inner                           | Loads and opens selected prompt.                      | index                                          | `Promise<void>`                           | Reads repository.                                      |
-| `deletePrompt(index)` inner                         | Deletes prompt after confirmation.                    | index                                          | `Promise<void>`                           | Uses native confirm and repository remove.             |
-| `saveFromModal()` inner                             | Validates and saves prompt.                           | none                                           | `Promise<void>`                           | Trims fields, saves repository, rerenders.             |
-| `handleModalKeydown(event)` inner                   | Handles Escape and Tab trap.                          | keyboard event                                 | `void`                                    | Prevents focus escape.                                 |
-| `render(prompts)` inner                             | Renders prompt cards.                                 | prompt array                                   | `void`                                    | Text-only DOM updates.                                 |
-| `bind()` inner                                      | Registers prompt manager listeners.                   | none                                           | `void`                                    | Adds modal/list/input event handlers.                  |
+| Function                                        | Purpose                                                              | Inputs                          | Outputs          | Side effects, errors, and security                                                       |
+| ----------------------------------------------- | -------------------------------------------------------------------- | ------------------------------- | ---------------- | ---------------------------------------------------------------------------------------- |
+| `createPromptEmptyState()` inner                | Builds the localized empty state paragraph.                          | none                            | paragraph        | Uses `t('prompts.empty')`.                                                               |
+| `createIconButton(...)` inner                   | Builds an edit or delete icon button with `data-index` and ID.       | prompt, index, classes, label   | button           | Sets `aria-label`, `title`, and `data-prompt-id`.                                        |
+| `createPromptCard(prompt, index)` inner         | Renders one prompt card using `textContent`.                         | `PromptTemplate`, index         | `HTMLDivElement` | Escapes nothing because it writes text nodes only.                                       |
+| `setBackgroundInert(isInert)` inner             | Sets `inert` and `aria-hidden` on `.dashboard-container`.            | boolean                         | `void`           | Keeps keyboard and screen-reader focus inside the open modal.                            |
+| `getFocusableModalElements()` inner             | Finds visible, enabled focus targets inside `#promptModal`.          | none                            | element array    | Used for the Tab focus trap.                                                             |
+| `clearFieldError()` and `setFieldError()` inner | Toggle custom validity, `aria-invalid`, and field error text.        | field, error element, message   | `void`           | Manages `#promptTitleError` and `#promptContentError`.                                   |
+| `openModal(prompt?, index?)` and `closeModal()` | Show or hide `#promptModal` and manage focus restoration.            | optional prompt, optional index | `void`           | Sets `classList` `'hidden'`, `hidden`, and `aria-hidden` together in both directions.    |
+| `editPrompt(index, promptId?)` inner            | Loads a prompt by `promptId` first, then array index, and edits it.  | index, optional ID              | `Promise<void>`  | Reads `options.promptRepository.list()`.                                                 |
+| `deletePrompt(index, promptId?)` inner          | Confirms and deletes a prompt by `promptId` first, then index.       | index, optional ID              | `Promise<void>`  | Uses `window.confirm(t('prompts.delete_confirm'))`.                                      |
+| `saveFromModal()` inner                         | Validates fields, guards against duplicate clicks, and saves.        | none                            | `Promise<void>`  | Disables `#confirmSavePrompt` during save. Aborts if the target prompt no longer exists. |
+| `handleModalKeydown(event)` inner               | Handles `Escape` close and `Tab` focus trapping while open.          | `KeyboardEvent`                 | `void`           | Returns immediately when `modal.hidden` is true.                                         |
+| `render(prompts)` inner                         | Replaces `#promptsList` with prompt cards or the empty state.        | `PromptTemplate[]`              | `void`           | Text-only DOM updates.                                                                   |
+| `bind()` inner                                  | Attaches modal, list delegation, input clear, and keydown listeners. | none                            | `void`           | Guards against duplicate binding via `isBound`.                                          |
 
 ## `src/app/dashboard/bid-tracker.ts`
 
-Purpose: dashboard Mostaql bid tracker UI.
+This module loads Mostaql bid data, renders summary cards, status breakdowns, and a bid timeline with live countdown bars.
 
-Important constants:
+### Exports
 
-- `BID_STATUS_CONFIG`: Arabic status labels, icon classes, and colors.
+- `createBidTracker(root)` returning `{ bind, destroy, initOnce, refresh, refreshIfLoaded }`.
 
-Exports:
+### Functions
 
-- `createBidTracker()`
-
-Functions:
-
-| Function                                               | Purpose                                        | Inputs                        | Outputs                                          | Side effects, errors, security                                                       |
-| ------------------------------------------------------ | ---------------------------------------------- | ----------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| `createIcon(doc, iconClass)`                           | Creates icon element.                          | document, CSS class           | element                                          | DOM helper.                                                                          |
-| `createStateMessage(doc, options)`                     | Creates loading/error/empty state message.     | document, state options       | element                                          | Text-only state rendering.                                                           |
-| `createHelpText(doc, message)`                         | Creates help paragraph.                        | document, message             | element                                          | Text-only DOM rendering.                                                             |
-| `createBidTracker(root)`                               | Creates bid tracker controller.                | document                      | controller with `initOnce`, `refresh`, `destroy` | Fetches Mostaql bid data, renders summary/status/timeline, manages countdown timers. |
-| `resetSummaryCards()` inner                            | Resets stat cards.                             | none                          | `void`                                           | DOM text update.                                                                     |
-| `showLoadingState()` / `showErrorState(message)` inner | Renders loading/error state.                   | optional message              | `void`                                           | Error state includes retry button.                                                   |
-| `getCountdownColor(percentage)` inner                  | Maps age percentage to CSS color.              | number                        | color string                                     | Pure helper.                                                                         |
-| `formatCountdown(msLeft)` inner                        | Formats countdown in Arabic.                   | milliseconds                  | string                                           | Pure helper.                                                                         |
-| `getStatusCssClass(status)` inner                      | Maps bid status to CSS class.                  | status string/null            | string                                           | Pure helper.                                                                         |
-| `renderSummary(stats, homepageStats)` inner            | Updates summary cards.                         | tracker stats, homepage stats | `void`                                           | DOM text update.                                                                     |
-| `renderStatusCards(byStatus, total)` inner             | Renders status distribution.                   | status counts, total          | `void`                                           | DOM creation with text.                                                              |
-| `renderTimeline(bids)` inner                           | Renders bid timeline.                          | bids                          | `void`                                           | Creates external links to Mostaql project URLs.                                      |
-| `clearCountdowns()` / `startCountdowns()` inner        | Manages countdown interval.                    | none                          | `void`                                           | Timer side effects.                                                                  |
-| `load()` inner                                         | Loads and renders bid data.                    | none                          | `Promise<void>`                                  | Calls `loadMostaqlBidTrackerData()`, catches errors.                                 |
-| `initOnce()` / `refresh()` inner                       | Initializes or refreshes tracker.              | none                          | `Promise<void>`                                  | Prevents duplicate initial load.                                                     |
-| `bind()` inner                                         | Registers refresh and timeline link listeners. | none                          | `void`                                           | Opens links in new tab through normal anchor behavior.                               |
-| `destroy()` inner                                      | Clears timers.                                 | none                          | `void`                                           | Cleanup.                                                                             |
+| Function                                    | Purpose                                                                | Inputs                        | Outputs         | Side effects, errors, and security                                                     |
+| ------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------- | --------------- | -------------------------------------------------------------------------------------- |
+| `getBidStatusConfig(statusKey)`             | Maps Arabic or English status names to icon, color, background, label. | status string                 | config object   | Uses `t('bids.status_plural.*')` labels.                                               |
+| `createIcon(doc, iconClass)`                | Creates a Font Awesome icon element.                                   | document, icon class          | `HTMLElement`   | DOM helper.                                                                            |
+| `createStateMessage(doc, options)`          | Creates a loading, empty, or error state block.                        | document, state options       | `HTMLElement`   | Text-only rendering with optional retry button.                                        |
+| `createHelpText(doc, message)`              | Creates an empty status paragraph.                                     | document, message string      | `HTMLElement`   | Text-only rendering.                                                                   |
+| `formatBidStatus(status)`                   | Localizes a bid status string when active language is English.         | status string or `null`       | string          | Returns the original string in Arabic mode.                                            |
+| `resetSummaryCards()` inner                 | Resets the 4 summary card values to `'-'`.                             | none                          | `void`          | Updates DOM text nodes.                                                                |
+| `showLoadingState()` and `showErrorState()` | Renders loading or error states in `#bidsTimelineList`.                | optional error message        | `void`          | Error state includes a `.btn-retry-bids` button.                                       |
+| `getCountdownColor(percentage)`             | Maps window elapsed percentage to a CSS variable color.                | number                        | color string    | Pure helper.                                                                           |
+| `formatCountdown(msLeft)`                   | Formats remaining time as `Xd HHh MMm` or `HH:MM:SS`.                  | milliseconds                  | string          | Returns `t('bids.available_now')` when `msLeft <= 0`.                                  |
+| `getStatusCssClass(status)`                 | Maps Arabic or English status text to a CSS modifier class.            | status string or `null`       | string          | Returns `bid-status-completed`, `bid-status-rejected`, or `bid-status-pending`.        |
+| `renderSummary(stats, homepageStats)` inner | Writes total, today, available slots, and next available text.         | tracker stats, homepage stats | `void`          | Uses `t('bids.days_hours')`, `t('bids.hours_only')`, and `t('bids.available_now')`.    |
+| `renderStatusCards(byStatus, total)` inner  | Renders status distribution cards with rounded percentages.            | status count map, total       | `void`          | Shows `t('bids.no_status_data')` when empty.                                           |
+| `renderTimeline(bids)` inner                | Renders bid items with sanitized links, dates, progress, countdowns.   | `MostaqlTimelineBid[]`        | `void`          | Validates links via `normalizeSupportedPlatformUrl()`. Formats dates in UTC.           |
+| `clearCountdowns()` inner                   | Stops the 1,000 ms countdown interval.                                 | none                          | `void`          | Clears `countdownTimer`.                                                               |
+| `startCountdowns()` inner                   | Updates countdown text and progress bars every 1,000 ms.               | none                          | `void`          | Computes remaining time from `dataset.expiresAt` and stops when zero items are active. |
+| `load()` inner                              | Calls `loadMostaqlBidTrackerData()` and ignores stale responses.       | none                          | `Promise<void>` | Tracks `loadSequence` so overlapping refreshes cannot overwrite newer results.         |
+| `initOnce()` inner                          | Loads bid data only if `isLoaded` is false.                            | none                          | `Promise<void>` | Called when opening the bids tracker tab.                                              |
+| `refresh()` and `refreshIfLoaded()` inner   | Reloads bid data unconditionally or only after a previous load.        | none                          | `Promise<void>` | Clears countdowns before reloading.                                                    |
+| `bind()` and `destroy()` inner              | Wires refresh and retry clicks, and clears timers on destroy.          | none                          | `void`          | Uses `isBound` to avoid duplicate listeners.                                           |
 
 ## `src/app/dashboard/connection.ts`
 
-Purpose: dashboard connection status panel.
+This module updates the overview connection status card.
 
-Functions:
+### Exports
 
-| Function                                          | Purpose                   | Inputs                                | Outputs                   | Side effects, errors, security                              |
-| ------------------------------------------------- | ------------------------- | ------------------------------------- | ------------------------- | ----------------------------------------------------------- |
-| `setStatusIcon(root, container, tone, iconClass)` | Updates connection icon.  | document, container, tone, icon class | `void`                    | Replaces DOM icon state.                                    |
-| `createConnectionStatusPanel(root, deps)`         | Creates panel controller. | document, monitoring repository       | controller with `refresh` | Reads monitoring overview and updates connection status UI. |
+- `createConnectionStatusPanel(root, deps)` returning `{ load }`.
+
+The connection status panel follows these rules.
+
+- `setStatusIcon(root, container, tone, iconClass)` replaces the icon inside `#connection-status-icon`.
+- `load()` reads `monitoringRepository.getOverview()` and sets `#stat-connection` using `t('overview.status.*')` for polling, connected, fallback via `isSignalRFallbackState()`, or disconnected states.
 
 ## `src/app/dashboard/projects.ts`
 
-Purpose: renders tracked projects in dashboard overview.
+This module renders up to 7 tracked projects in the overview tab and launches quick autofill tabs.
 
-Functions:
+### Exports
 
-| Function                                    | Purpose                          | Inputs                        | Outputs                          | Side effects, errors, security                                                    |
-| ------------------------------------------- | -------------------------------- | ----------------------------- | -------------------------------- | --------------------------------------------------------------------------------- |
-| `createTrackedProjectsPanel(root, deps)`    | Creates tracked projects panel.  | document, proposal repository | controller with `render`, `bind` | Renders up to seven projects and queues autofill from quick template.             |
-| `createMetaItem(iconClassName, text)` inner | Creates project metadata item.   | icon class, text              | `li`                             | Text-only rendering.                                                              |
-| `createEmptyState()` inner                  | Creates empty state.             | none                          | paragraph                        | Text-only rendering.                                                              |
-| `createTrackedProjectCard(job)` inner       | Builds one tracked project card. | tracked project               | card                             | Uses `resolvePlatformId()` and `getPlatformDisplayName()`; creates external link. |
-| `bind()` inner                              | Handles apply-autofill click.    | none                          | `void`                           | Queues autofill draft with quick proposal template.                               |
-| `render(jobs)` inner                        | Renders panel list.              | tracked projects              | `void`                           | Sort order handled by caller.                                                     |
+- `createTrackedProjectsPanel(root, deps)` returning `{ bind, render }`.
+
+The tracked projects panel follows these rules.
+
+- `formatDashboardProjectStatus(status)` maps Arabic and English statuses when English mode is active.
+- `createTrackedProjectCard(job)` validates URLs with `normalizeSupportedPlatformUrl()`, resolves platform ID with `resolvePlatformId()`, localizes platform name with `t('popup.marketplaces.*')`, and adds a `.btn-apply-autofill` link.
+- `bind()` intercepts `.btn-apply-autofill` clicks, queues an autofill draft with `parseBudgetFloor()`, `parseDurationDays()`, and `getQuickTemplate()`, and opens the tab with `browser.tabs.create()`.
+- `render(jobs)` renders `jobs.slice(0, 7)` or the empty state paragraph.
 
 ## `src/app/dashboard/tabs.ts`
 
-Purpose: accessible dashboard tab controller.
+This module controls the sidebar tab list and keyboard navigation.
 
-Functions:
+### Exports
 
-| Function                                         | Purpose                             | Inputs                      | Outputs                                          | Side effects, errors, security                                          |
-| ------------------------------------------------ | ----------------------------------- | --------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------- |
-| `createTabController(root, options)`             | Creates tab controller.             | document, optional callback | controller with `bind`, `activateTab`, `destroy` | Updates `hidden`, active classes, `aria-selected`, and roving tabindex. |
-| `activateTab(tabId)` inner                       | Activates panel and tab.            | tab ID                      | `void`                                           | Calls `onTabActivated`.                                                 |
-| `activateFromButton(item)` inner                 | Activates from nav button dataset.  | button                      | `void`                                           | Ignores missing tab IDs.                                                |
-| `focusRelativeTab(currentItem, direction)` inner | Arrow-key focus movement.           | button, direction           | `void`                                           | Wraps around tab list.                                                  |
-| `focusEdgeTab(edge)` inner                       | Home/End focus movement.            | `first`/`last`              | `void`                                           | Focuses edge tab.                                                       |
-| `bind()` inner                                   | Registers click/keyboard listeners. | none                        | `void`                                           | Implements Arrow/Home/End behavior.                                     |
+- `createTabController(root, options)` returning `{ bind, activateTab }`.
 
-## CSS Files
+The tab controller follows these rules.
 
-| File                                   | Purpose                                                                                       |
-| -------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `src/app/dashboard/dashboard.css`      | Main dashboard layout, RTL styling, controls, cards, tabs, settings, prompt modal, backup UI. |
-| `src/app/dashboard/dashboard-bids.css` | Bid tracker status/timeline/countdown styling.                                                |
+- `activateTab(tabId)` toggles `.hidden`, `hidden`, and `aria-hidden` on `.tab-container` panels and updates `.active`, `aria-selected`, and roving `tabIndex` on `.sidebar-nav .nav-item` buttons.
+- `bind()` maps `ArrowRight` and `ArrowLeft` according to `documentElement.getAttribute('dir') === 'ltr'`, supports `ArrowUp`, `ArrowDown`, `Home`, `End`, `Enter`, and Space, and activates `'overview'`.
 
-Related docs:
+## Stylesheets
 
-- [`../../11-ui-popup-dashboard.md`](../../11-ui-popup-dashboard.md)
-- [`features-proposals.md`](features-proposals.md)
+| File                                   | Purpose                                                                                                                           |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/dashboard/dashboard.css`      | Main layout, controls, tabs, modal, `[dir='ltr']` overrides, reduced-motion rules, and the Cairo Google Font `@import` on line 1. |
+| `src/app/dashboard/dashboard-bids.css` | Bid tracker summary, status grid, timeline, progress bar, and countdown styles.                                                   |
+
+These documents cover related UI and proposal details.
+
+- [Popup and dashboard UI](../../11-ui-popup-dashboard.md)
+- [Proposals feature reference](features-proposals.md)

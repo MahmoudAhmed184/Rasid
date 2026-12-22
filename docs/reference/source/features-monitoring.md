@@ -1,154 +1,142 @@
-# Source Reference: Features - Monitoring
+# Source reference: features monitoring
 
-Runtime context: background monitoring, popup/dashboard repositories, and platform content tracking.
+These modules run in background monitoring, popup and dashboard repositories, and marketplace content tracking.
 
 ## `src/features/monitoring/fetch-platform-html.ts`
 
-Purpose: safe marketplace HTML fetching and platform parser invocation.
+This module fetches marketplace HTML safely, detects anti-bot challenges, merges hydrated detail fields, and runs popup source diagnostics.
 
-Important constant:
+### Constants and types
 
-- `MONITORING_FETCH_TIMEOUT_MS = 15_000`
+- `MONITORING_FETCH_TIMEOUT_MS = 15_000`.
+- `PlatformFeedJobsResult` represents success with `jobs` or error with `reason`.
+- `FetchHtmlOptions` accepts optional `timeoutMs` and optional `signal`.
 
-Functions:
+### Functions
 
-| Function                                       | Purpose                                                             | Inputs        | Outputs                        | Side effects, errors, security                                                                                                       |
-| ---------------------------------------------- | ------------------------------------------------------------------- | ------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `sanitizeFetchError(error)`                    | Converts fetch errors into bounded messages.                        | unknown error | string                         | Hides raw `TypeError` details as `Network request failed.`                                                                           |
-| `createFetchTimeoutSignal()`                   | Creates abort signal for bounded HTML fetches.                      | none          | signal/cleanup                 | Uses `AbortSignal.timeout()` when available or manual `AbortController`.                                                             |
-| `fetchHtml(url)`                               | Fetches HTML with no credentials, timeout, and challenge detection. | URL string    | success/error result           | Uses `GET`, `credentials: "omit"`, `cache: "no-store"`, `referrerPolicy: "no-referrer"`, 15s timeout, and anti-bot marker detection. |
-| `fetchPlatformFeedJobsResult(monitoring, url)` | Fetches cache-busted feed and parses listing HTML.                  | adapter, URL  | success/error result           | Appends `_cb=<timestamp>`; parser may run in offscreen/local task.                                                                   |
-| `hydratePlatformJob(monitoring, job)`          | Fetches detail page and merges parsed detail fields.                | adapter, job  | `JobRecord`                    | Returns original job on fetch error.                                                                                                 |
-| `debugFetchMonitoringSource(monitoring)`       | Tests one platform probe URL.                                       | adapter       | `{ success, length?, error? }` | Used by popup diagnostics.                                                                                                           |
-| `debugFetchMonitoringSources(monitoring)`      | Tests enabled platform probes.                                      | adapter array | combined diagnostics           | Returns failure when no platforms are enabled.                                                                                       |
+| Function                                                | Purpose                                                              | Inputs                      | Outputs                        | Side effects, errors, and security                                                                                          |
+| ------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `isAbortLikeError(error)`                               | Detects `DOMException` values named `AbortError` or `TimeoutError`.  | unknown error               | boolean                        | Internal timeout classifier.                                                                                                |
+| `sanitizeFetchError(error, timeoutMs)`                  | Converts fetch errors to bounded diagnostic strings.                 | unknown error, timeout ms   | string                         | Reports timeout duration or `'Network request failed.'` for `TypeError`. Truncates other messages to 240 characters.        |
+| `createFetchTimeoutSignal(timeoutMs, externalSignal)`   | Creates a timeout abort signal linked to any external `AbortSignal`. | timeout ms, optional signal | `{ signal, cleanup }`          | Uses `AbortSignal.timeout()` when no external signal is supplied.                                                           |
+| `fetchHtml(url, options)`                               | Fetches HTML without credentials and checks for challenge pages.     | URL, optional options       | `HtmlFetchResult`              | Uses `GET`, `credentials: 'omit'`, `cache: 'no-store'`, `referrerPolicy: 'no-referrer'`. Rejects HTTP `202` and empty HTML. |
+| `mergeDefinedJobDetails(job, details)`                  | Merges defined detail fields onto a listing job record.              | job, partial details        | `JobRecord`                    | Drops `undefined`. Keeps existing non-blank strings when incoming strings are blank.                                        |
+| `fetchPlatformFeedJobsResult(monitoring, url, options)` | Fetches a cache-busted feed URL and parses listing HTML.             | adapter, URL, options       | `PlatformFeedJobsResult`       | Appends `_cb=<timestamp>` and calls `monitoring.parseListingHtml()`.                                                        |
+| `hydratePlatformJob(monitoring, job, options)`          | Fetches a project detail page and merges parsed fields.              | adapter, job, options       | `Promise<JobRecord>`           | Returns a shallow copy of the original job on fetch or parse failure.                                                       |
+| `debugFetchMonitoringSource(monitoring)`                | Probes one adapter's `debugProbeUrl`.                                | adapter                     | `{ success, length?, error? }` | Used by popup diagnostics.                                                                                                  |
+| `debugFetchMonitoringSources(monitoring)`               | Probes all passed enabled adapters in parallel.                      | adapter array               | combined diagnostics           | Returns failure when no platforms are enabled. Sums HTML lengths across successful probes.                                  |
+
+`fetchHtml()` keeps the timeout active while calling `response.text()` and always calls `timeout.cleanup()` in `finally`.
 
 ## `src/features/monitoring/run-polling-cycle.ts`
 
-Purpose: orchestrates one background polling cycle.
+This module runs one background or manual polling cycle, hydrates unseen jobs, applies pre-ingestion filtering, updates storage, and publishes notifications.
 
-Important constants:
+### Constants
 
-- `KHAMSAT_PUBLISH_FRESHNESS_HOURS = 48`
+| Constant                                      | Value  | Purpose                                                        |
+| --------------------------------------------- | ------ | -------------------------------------------------------------- |
+| `KHAMSAT_PUBLISH_FRESHNESS_HOURS`             | `48`   | Maximum age in hours for new Khamsat requests                  |
+| `MANUAL_SCAN_TOTAL_BUDGET_MS`                 | `3800` | Total wall-clock budget for manual scans                       |
+| `MANUAL_SCAN_FETCH_TIMEOUT_MS`                | `2000` | Per-feed fetch timeout during manual scans                     |
+| `MANUAL_SCAN_HYDRATION_BUDGET_MS`             | `1500` | Hydration budget during manual scans                           |
+| `MANUAL_SCAN_CONCURRENCY`                     | `4`    | Max concurrent hydration requests during manual scans          |
+| `MAX_MANUAL_SCAN_SYNC_HYDRATION_PER_PLATFORM` | `4`    | Max non-Khamsat jobs hydrated synchronously in one manual scan |
 
-Functions:
+### Functions
 
-| Function                             | Purpose                                                                                         | Inputs                                                       | Outputs                   | Side effects, errors, security                                                                                                |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `classifyKhamsatFreshness(job, now)` | Classifies hydrated Khamsat request as fresh, stale, or retry.                                  | job, date                                                    | freshness label           | Uses `parseJobPostedAt()` and the 48-hour freshness window.                                                                   |
-| `runPollingCycle(options)`           | Fetches feeds, parses jobs, hydrates new records, filters, stores, and publishes notifications. | storage, notifier, reason, adapters, optional audio callback | `Promise<JobBatchResult>` | Writes runtime state, seen/recent jobs, stats; respects disabled/no-platform states; records monitoring errors by adapter ID. |
+| Function                                | Purpose                                                                | Inputs                                              | Outputs                   | Side effects, errors, and security                                                                              |
+| --------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `isManualMonitoringScan(reason)`        | Detects manual scan triggers.                                          | reason string                                       | boolean                   | Matches `manual`, `checknow`, `check-now`, or `scan` case-insensitively.                                        |
+| `mapConcurrent(items, concurrency, fn)` | Runs an async mapper with bounded concurrency.                         | items, limit, mapper function                       | `Promise<R[]>`            | Preserves input order.                                                                                          |
+| `classifyKhamsatFreshness(job, now)`    | Classifies a hydrated Khamsat request as `fresh`, `stale`, or `retry`. | job, current date                                   | freshness string          | Falls back to `job.time` only when `job.lastInteractionAt` is absent and `job.time` does not contain `'تفاعل'`. |
+| `runPollingCycle(options)`              | Fetches feeds, hydrates unseen jobs, filters, stores, and notifies.    | storage, notifier, reason, adapters, optional audio | `Promise<JobBatchResult>` | Deduplicates feed jobs by merging defined fields. Records errors per adapter ID.                                |
+
+Key cycle rules:
+
+- Returns `noop` with `'system-disabled'` or `'no-platforms'` when monitoring or all platform feeds are disabled.
+- Returns `failed` with `'fetch-failed'` when zero platforms return a successful feed response.
+- Normal scans wait for each adapter's `hydrationDelayMs` between detail fetches. Manual scans apply concurrency 4 and budget cutoffs.
+- During a manual scan with detail-dependent filters active, budget-skipped non-Khamsat jobs stay unseen so the next poll can hydrate them. Detail-dependent filters are `keywordsInclude`, `keywordsExclude`, `minBudget`, `minHiringRate`, `maxDuration`, and `minClientAge`.
+- Khamsat jobs missing a publish date after hydration are recorded in `monitoringErrors.khamsat` and left unseen for retry.
+- Calls `storage.rememberJobsWithoutStats()` for filtered-out and stale Khamsat jobs before `storage.ingestJobs(matchingJobs)`.
+- Calls `storage.mergeRecentJobs(hydratedJobs)` only when `ingestJobs()` returns new jobs.
 
 ## `src/features/monitoring/process-realtime-job-batch.ts`
 
-Purpose: normalizes and processes jobs received from SignalR.
+This module normalizes and ingests jobs pushed by the SignalR backend.
 
-Functions:
-
-| Function                           | Purpose                                             | Inputs                                  | Outputs                   | Side effects, errors, security                                                                              |
-| ---------------------------------- | --------------------------------------------------- | --------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `processRealtimeJobBatch(options)` | Converts realtime jobs into stored/published batch. | jobs, storage, notifier, optional audio | `Promise<JobBatchResult>` | Drops invalid/unsupported jobs, checks platform toggles and filters, ingests jobs, publishes notifications. |
+| Function                           | Purpose                                                        | Inputs                                  | Outputs                   | Side effects, errors, and security                                                             |
+| ---------------------------------- | -------------------------------------------------------------- | --------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `processRealtimeJobBatch(options)` | Normalizes, checks toggles and filters, ingests, and notifies. | jobs, storage, notifier, optional audio | `Promise<JobBatchResult>` | Returns `noop` (`'system-disabled'`) when disabled. Calls `publishJobBatch()` after ingestion. |
 
 ## `src/features/monitoring/job-batch-publisher.ts`
 
-Purpose: common notification publication path for polling and SignalR.
+This module shares notification publication and quiet-hours suppression between polling and SignalR ingestion.
 
-Types:
+This module exports the types `JobBatchSource`, `JobBatchNoopReason`, `JobBatchFailedReason`, `JobNotifier`, and `JobBatchResult`.
 
-- `JobBatchSource`
-- `JobBatchNoopReason`
-- `JobBatchFailedReason`
-- `JobNotifier`
-- `JobBatchResult`
+| Function                                                                     | Purpose                                            | Inputs                                    | Outputs                   | Side effects, errors, and security                                                                   |
+| ---------------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `createNoopJobBatchResult(source, totalChecked, reason)`                     | Builds a `noop` result object.                     | source, count, reason                     | `JobBatchResult`          | Pure helper.                                                                                         |
+| `createFailedJobBatchResult(source, totalChecked, reason, monitoringErrors)` | Builds a `failed` result with per-platform errors. | source, count, reason, error map          | `JobBatchResult`          | Pure helper.                                                                                         |
+| `publishJobBatch(options)`                                                   | Suppresses or publishes notifications and sound.   | source, jobs, count, settings, flags, fns | `Promise<JobBatchResult>` | Suppresses during quiet hours. Runs `notifyJobs()` and `playNotificationSound()` with `Promise.all`. |
 
-Functions:
-
-| Function                                                                     | Purpose                              | Inputs                                                                      | Outputs                   | Side effects, errors, security                                                      |
-| ---------------------------------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------- |
-| `createNoopJobBatchResult(source, totalChecked, reason)`                     | Builds no-op batch result.           | source, count, reason                                                       | `JobBatchResult`          | Pure.                                                                               |
-| `createFailedJobBatchResult(source, totalChecked, reason, monitoringErrors)` | Builds failed fetch batch result.    | source, count, reason, errors                                               | `JobBatchResult`          | Pure; carries per-platform errors.                                                  |
-| `publishJobBatch(options)`                                                   | Publishes or suppresses a job batch. | source, jobs, count, settings, notification state, notifier, optional audio | `Promise<JobBatchResult>` | Suppresses during quiet hours, calls notifier and optional audio only when enabled. |
+Sound playback errors are caught and logged via `console.warn` so they do not fail notification delivery.
 
 ## `src/features/monitoring/job-filters.ts`
 
-Purpose: filtering rules for monitored jobs.
+This module implements pure job filtering rules and quiet-hours checks.
 
-Exports:
+This module exports `JobFilterFailure`, `JobFilterRule`, `JobFilterDiagnostic`, `evaluateJobFilters`, `applyJobFilters`, and `isQuietHour`.
 
-- `JobFilterFailure`
-- `JobFilterRule`
-- `jobFilterRules`
-- `JobFilterDiagnostic`
-- `evaluateJobFilters()`
-- `applyJobFilters()`
-- `isQuietHour()`
-
-Functions/rules:
-
-| Function/rule                            | Purpose                                | Inputs                       | Outputs           | Side effects, errors, security         |
-| ---------------------------------------- | -------------------------------------- | ---------------------------- | ----------------- | -------------------------------------- |
-| `parseTerms(value)`                      | Splits comma-separated keyword terms.  | string                       | string array      | Lowercases and trims.                  |
-| `minBudgetRule`                          | Rejects jobs below minimum budget.     | job/filter context           | failure or `null` | Uses parsed budget ceiling.            |
-| `minHiringRateRule`                      | Rejects low hiring-rate clients.       | context                      | failure or `null` | Uses parsed percentage.                |
-| `includeKeywordRule`                     | Requires at least one include term.    | context                      | failure or `null` | Searches title and description.        |
-| `excludeKeywordRule`                     | Rejects jobs containing excluded term. | context                      | failure or `null` | Searches title and description.        |
-| `maxDurationRule`                        | Rejects jobs exceeding max duration.   | context                      | failure or `null` | Uses parsed duration days.             |
-| `minClientAgeRule`                       | Rejects clients below age threshold.   | context                      | failure or `null` | Uses Arabic date age parser.           |
-| `evaluateJobFilters(job, settings, now)` | Runs all rules.                        | job, settings, optional date | diagnostic        | Pure.                                  |
-| `applyJobFilters(job, settings, now)`    | Boolean pass/fail helper.              | job, settings, optional date | boolean           | Pure.                                  |
-| `isQuietHour(settings, now)`             | Checks quiet-hours window.             | settings, optional date      | boolean           | Handles same-day and overnight ranges. |
+| Function or rule                         | Purpose                                                         | Inputs                       | Outputs               | Side effects, errors, and security                                                           |
+| ---------------------------------------- | --------------------------------------------------------------- | ---------------------------- | --------------------- | -------------------------------------------------------------------------------------------- |
+| `parseTerms(value)`                      | Splits comma-separated terms, trims, and lowercases them.       | string                       | string array          | Splits on both ASCII `,` and Arabic `،`.                                                     |
+| `minBudgetRule`                          | Rejects jobs below `settings.minBudget`.                        | filter context               | failure or `null`     | Uses `parseBudgetCeiling()`. Skips when parsed ceiling is `<= 0`.                            |
+| `minHiringRateRule`                      | Rejects clients below `settings.minHiringRate`.                 | filter context               | failure or `null`     | Skips blank text, text containing `'بعد'`, or text without ASCII, Arabic, or Persian digits. |
+| `includeKeywordRule`                     | Requires at least one include term in title, description, tags. | filter context               | failure or `null`     | Case-insensitive substring check.                                                            |
+| `excludeKeywordRule`                     | Rejects jobs matching any exclude term in title, desc, tags.    | filter context               | failure or `null`     | Case-insensitive substring check.                                                            |
+| `maxDurationRule`                        | Rejects jobs exceeding `settings.maxDuration` days.             | filter context               | failure or `null`     | Uses `parseDurationDays()`. Skips when parsed days is `<= 0`.                                |
+| `minClientAgeRule`                       | Rejects clients newer than `settings.minClientAge` days.        | filter context               | failure or `null`     | Uses `calculateArabicDateAgeDays()`. Skips when age is `< 0`.                                |
+| `evaluateJobFilters(job, settings, now)` | Runs all 6 rules and collects failures.                         | job, settings, optional date | `JobFilterDiagnostic` | Pure helper.                                                                                 |
+| `applyJobFilters(job, settings, now)`    | Returns `true` when all rules pass.                             | job, settings, optional date | boolean               | Pure wrapper over `evaluateJobFilters()`.                                                    |
+| `isQuietHour(settings, now)`             | Tests whether `now` falls inside the quiet-hours window.        | settings, optional date      | boolean               | Rejects out-of-range hours or minutes. Returns `false` when start equals end.                |
 
 ## `src/features/monitoring/job-records.ts`
 
-Purpose: normalize unknown realtime payloads into supported `JobRecord` objects.
+This module validates and normalizes unknown realtime job payloads into `JobRecord` objects.
 
-Functions:
-
-| Function                    | Purpose                              | Inputs  | Outputs               | Side effects, errors, security                              |
-| --------------------------- | ------------------------------------ | ------- | --------------------- | ----------------------------------------------------------- |
-| `normalizeJobRecord(value)` | Validates id/title/url and platform. | unknown | `JobRecord` or `null` | Drops records with unsupported or uninferable platform IDs. |
+| Function                     | Purpose                                                  | Inputs  | Outputs               | Side effects, errors, and security                                                                        |
+| ---------------------------- | -------------------------------------------------------- | ------- | --------------------- | --------------------------------------------------------------------------------------------------------- |
+| `normalizeScalarText(value)` | Converts strings, numbers, and booleans to strings.      | unknown | string                | Returns `''` for other types.                                                                             |
+| `normalizeJobRecord(value)`  | Validates required fields, safe URL, and platform match. | unknown | `JobRecord` or `null` | Uses `normalizeSupportedPlatformUrl()`. Drops mismatched `platformId`. Copies `postedAt`, `tags`, others. |
 
 ## `src/features/monitoring/repository.ts`
 
-Purpose: monitoring state repository for popup/dashboard.
+This module exposes monitoring overview reads and notification toggle updates for the popup and dashboard.
 
-Exports:
+This module exports `MonitoringOverview`, `MonitoringRepository`, and `createMonitoringRepository`. `MonitoringRepository` defines `getOverview`, `getNotificationsEnabled`, and `setNotificationsEnabled`.
 
-- `MonitoringOverview`
-- `MonitoringRepository`
-- `createMonitoringRepository()`
-
-Functions:
-
-| Function                              | Purpose                                    | Inputs         | Outputs                | Side effects, errors, security                                   |
-| ------------------------------------- | ------------------------------------------ | -------------- | ---------------------- | ---------------------------------------------------------------- |
-| `cloneRuntimeState(runtime)`          | Deep-ish clones runtime state.             | runtime state  | runtime state          | Copies nested SignalR and errors object.                         |
-| `createMonitoringRepository(storage)` | Builds repository over `ExtensionStorage`. | storage facade | `MonitoringRepository` | Reads snapshot, notification state; updates notification toggle. |
-
-Repository methods:
-
-- `getOverview()`
-- `getNotificationsEnabled()`
-- `setNotificationsEnabled(enabled)`
+| Function                              | Purpose                                         | Inputs         | Outputs                | Side effects, errors, and security                        |
+| ------------------------------------- | ----------------------------------------------- | -------------- | ---------------------- | --------------------------------------------------------- |
+| `cloneRuntimeState(runtime)`          | Shallow-clones `runtime` and `runtime.signalr`. | `RuntimeState` | `RuntimeState`         | Does not deep-clone `lastMonitoringErrors`.               |
+| `createMonitoringRepository(storage)` | Builds the repository over `ExtensionStorage`.  | storage facade | `MonitoringRepository` | Reads snapshot fields and toggles `notificationsEnabled`. |
 
 ## `src/features/monitoring/tracking-repository.ts`
 
-Purpose: tracked project repository used by content scripts and dashboard.
+This module manages tracked projects stored under qualified `platform:id` keys while staying compatible with legacy unqualified keys.
 
-Exports:
+This module exports `TrackingRepository` and `createTrackingRepository`. `TrackingRepository` defines `list`, `get`, `isTracked`, and `toggle`.
 
-- `TrackingRepository`
-- `createTrackingRepository()`
+| Function                                                            | Purpose                                                 | Inputs                    | Outputs              | Side effects, errors, and security                                                      |
+| ------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------- | -------------------- | --------------------------------------------------------------------------------------- |
+| `toTrackedProjectRecord(storageKey, project)`                       | Converts a stored entry into a keyed record.            | storage key, project      | record or `null`     | Returns `null` without `project.url`. Clones attachment objects.                        |
+| `toStoredTrackedProject(project)`                                   | Converts a keyed record back to storage shape.          | `TrackedProjectRecord`    | `TrackedProject`     | Clones attachment objects.                                                              |
+| `findTrackedProjectMatches(trackedProjects, projectId, platformId)` | Finds all entries matching a project ID and platform.   | project map, ID, platform | matches array        | Matches both qualified and legacy unqualified keys.                                     |
+| `createTrackingRepository(storage)`                                 | Builds the tracking repository over `ExtensionStorage`. | storage facade            | `TrackingRepository` | `list()` prefers qualified keys on duplicates. `toggle()` removes all matching entries. |
 
-Functions:
+These documents cover related monitoring details.
 
-| Function                                                            | Purpose                                      | Inputs                    | Outputs              | Side effects, errors, security                                               |
-| ------------------------------------------------------------------- | -------------------------------------------- | ------------------------- | -------------------- | ---------------------------------------------------------------------------- |
-| `toTrackedProjectRecord(storageKey, project)`                       | Converts stored project into keyed record.   | storage key, project      | record or `null`     | Parses `platform:id` keys and falls back to project ID/platform where valid. |
-| `toStoredTrackedProject(project)`                                   | Converts view record to stored project.      | tracked record            | stored project       | Preserves metadata.                                                          |
-| `findTrackedProjectMatches(trackedProjects, projectId, platformId)` | Finds existing records for project/platform. | project map, ID, platform | matches              | Handles legacy/unqualified keys.                                             |
-| `createTrackingRepository(storage)`                                 | Builds tracking repository.                  | storage facade            | `TrackingRepository` | Reads/writes tracked project map.                                            |
-
-Repository methods:
-
-- `list()`
-- `isTracked(projectId, platformId)`
-- `toggle(project)`
+- [Runtime data flow](../../03-runtime-data-flow.md)
+- [Background runtime](../../08-background-runtime.md)

@@ -1,257 +1,180 @@
-# Source Reference: Entities
+# Source reference: entities
 
-Runtime context: shared domain code imported by background, UI, content scripts, features, storage, and tests.
+All modules in this document hold domain types, constants, and pure helpers shared across background, UI, content scripts, features, storage, and tests.
 
-## AI Entities
+## AI entities
 
 ### `src/entities/ai/model.ts`
 
-Purpose: AI provider and request context types.
-
-Exports:
-
-- `AiProviderId = "openai" | "gemini" | "claude"`
-- `AiRequestContext`
-
-No runtime functions.
+This module defines `AiProviderId` as `'openai' | 'gemini' | 'claude'`. It also defines `AiRequestContext` with required fields `title` and `description`. Optional fields are `budget`, `duration`, `clientName`, `clientType`, `url`, `category`, `tags`, `publishDate`, `projectId`, `projectStatus`, `hiringRate`, `openProjects`, `underwayProjects`, `clientJoined`, `communications`, and `attachments`.
 
 ### `src/entities/ai/prompt.ts`
 
-Purpose: prompt variable model.
-
-Exports:
-
-- `AI_PROMPT_VARIABLES`
-- `AiPromptVariable`
-- `NormalizedAiPrompt`
-
-No functions.
+This module defines `AI_PROMPT_VARIABLES` (18 variable names matching prompt substitution fields), `AiPromptVariable`, and `NormalizedAiPrompt` (`system`, `user`, and `variables`).
 
 ### `src/entities/ai/chat-url.ts`
 
-Purpose: allowed ChatGPT bridge URL normalization.
+This module validates and normalizes ChatGPT bridge URLs.
 
-Constants:
+This module defines these constants.
 
-- `DEFAULT_AI_CHAT_URL = "https://chatgpt.com/"`
-- `AI_CHAT_HOSTS = ["chatgpt.com", "chat.openai.com"]`
+- `DEFAULT_AI_CHAT_URL = 'https://chatgpt.com/'`.
+- `AI_CHAT_HOSTS = ['chatgpt.com', 'chat.openai.com']`.
 
-Functions:
-
-| Function                        | Purpose                                | Inputs     | Outputs    | Side effects, errors, security                                                   |
-| ------------------------------- | -------------------------------------- | ---------- | ---------- | -------------------------------------------------------------------------------- |
-| `isAllowedAiChatHost(hostname)` | Checks exact allowed ChatGPT host.     | hostname   | boolean    | Host allowlist; no subdomain matching.                                           |
-| `normalizeAiChatUrl(value)`     | Normalizes bridge URL.                 | unknown    | URL string | Requires HTTPS and allowed host; strips credentials/hash; falls back to default. |
-| `getAiChatTargetHost(chatUrl)`  | Returns normalized bridge target host. | URL string | hostname   | Falls back to default host on parse failure.                                     |
+| Function                        | Purpose                                               | Inputs     | Outputs    | Side effects, errors, and security                                                                |
+| ------------------------------- | ----------------------------------------------------- | ---------- | ---------- | ------------------------------------------------------------------------------------------------- |
+| `isAllowedAiChatHost(hostname)` | Checks exact lowercase match against `AI_CHAT_HOSTS`. | hostname   | boolean    | Disallows subdomains and unrelated hosts.                                                         |
+| `normalizeAiChatUrl(value)`     | Normalizes a ChatGPT bridge URL.                      | unknown    | URL string | Prepends `https://` for bare allowed host inputs, requires `https:`, strips credentials and hash. |
+| `getAiChatTargetHost(chatUrl)`  | Returns the normalized lowercase target hostname.     | URL string | hostname   | Falls back to `chatgpt.com` on parse errors.                                                      |
 
 ### `src/entities/ai/provider-adapter.ts`
 
-Purpose: provider adapter contracts and provider error formatting.
+This module defines direct AI provider adapter contracts, `AiProviderError`, and error formatting.
 
-Exports:
+This module exports `FetchLike`, `AiProviderRequest`, `AiProviderResponse`, `AiProviderErrorCategory`, `AiProviderErrorOptions`, `AiProviderError`, `AiProviderAdapter`, `getDefaultFetch`, and `formatAiProviderError`. The `AiProviderErrorCategory` union allows `'authentication'`, `'empty_output'`, `'network'`, `'provider'`, `'rate_limit'`, `'safety'`, `'server'`, and `'timeout'`.
 
-- `FetchLike`
-- `AiProviderRequest`
-- `AiProviderResponse`
-- `AiProviderErrorCategory`
-- `AiProviderErrorOptions`
-- `AiProviderError`
-- `AiProviderAdapter`
-- `getDefaultFetch()`
-- `formatAiProviderError()`
-
-Functions/classes:
-
-| Function/class                 | Purpose                                            | Inputs                                                     | Outputs        | Side effects, errors, security                                |
-| ------------------------------ | -------------------------------------------------- | ---------------------------------------------------------- | -------------- | ------------------------------------------------------------- |
-| `AiProviderError` constructor  | Stores sanitized provider error metadata.          | provider/category/message/status/code/requestId/retryAfter | error instance | Does not store prompt or API key.                             |
-| `getDefaultFetch()`            | Returns bound global `fetch`.                      | none                                                       | `FetchLike`    | Throws when `fetch` is unavailable.                           |
-| `formatAiProviderError(error)` | Converts provider errors into user-facing strings. | unknown error                                              | string         | Includes status/code/retry metadata but not raw prompts/keys. |
+| Function or class              | Purpose                                                         | Inputs                   | Outputs        | Side effects, errors, and security                                 |
+| ------------------------------ | --------------------------------------------------------------- | ------------------------ | -------------- | ------------------------------------------------------------------ |
+| `AiProviderError`              | Stores sanitized provider error metadata without keys or input. | `AiProviderErrorOptions` | error instance | Captures `provider`, `category`, `message`, `status`, `code`, IDs. |
+| `getDefaultFetch()`            | Returns `fetch.bind(globalThis)`.                               | none                     | `FetchLike`    | Throws if global `fetch` is unavailable.                           |
+| `formatAiProviderError(error)` | Formats errors with HTTP status, code, retry, and request ID.   | unknown error            | string         | Excludes API keys and prompts.                                     |
 
 ### `src/entities/ai/provider-registry.ts`
 
-Purpose: direct AI provider registry.
+Normal builds do not import this module. The background proposal generator imports it lazily only when `WXT_ENABLE_UNSAFE_DIRECT_AI=true`.
 
-Normal builds do not load this registry. It is imported by the background proposal generator only in unsafe side builds with `WXT_ENABLE_UNSAFE_DIRECT_AI=true`.
-
-Functions:
-
-| Function                                                  | Purpose                                      | Inputs                        | Outputs                     | Side effects, errors, security                   |
-| --------------------------------------------------------- | -------------------------------------------- | ----------------------------- | --------------------------- | ------------------------------------------------ |
-| `createAiProviderRegistry(fetchImpl = getDefaultFetch())` | Creates OpenAI, Gemini, and Claude adapters. | optional fetch implementation | record keyed by provider ID | No network until adapter `generate()` is called. |
+| Function                                                  | Purpose                                               | Inputs                        | Outputs                     | Side effects, errors, and security                 |
+| --------------------------------------------------------- | ----------------------------------------------------- | ----------------------------- | --------------------------- | -------------------------------------------------- |
+| `createAiProviderRegistry(fetchImpl = getDefaultFetch())` | Creates OpenAI, Gemini, and Claude adapter instances. | optional fetch implementation | record keyed by provider ID | Performs no network calls until `generate()` runs. |
 
 ### `src/entities/ai/providers/shared.ts`
 
-Purpose: shared HTTP/error/output helpers for direct AI providers.
+This module contains shared HTTP timeouts, body-read abort handling, error classification, and provider output extractors.
 
-Constants:
+This module defines these constants.
 
-- `DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS = 45_000`
-- `GEMINI_SAFETY_FINISH_REASONS`
+- `DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS = 45_000`.
+- `GEMINI_SAFETY_FINISH_REASONS` contains `'BLOCKLIST'`, `'PROHIBITED_CONTENT'`, `'SAFETY'`, and `'SPII'`.
 
-Functions:
+| Function                                                            | Purpose                                                                | Inputs                                  | Outputs             | Side effects, errors, and security                                                                       |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------- |
+| `isObject(value)`                                                   | Checks for a non-null object.                                          | unknown                                 | type guard          | Internal helper.                                                                                         |
+| `withoutUndefined(value)`                                           | Removes properties whose value is `undefined`.                         | object                                  | filtered object     | Keeps request bodies and error options compact.                                                          |
+| `parseResponsePayload(response)`                                    | Reads `response.text()` and parses JSON when valid.                    | `Response`                              | unknown             | Consumes response body and returns raw text when JSON parsing fails.                                     |
+| `extractErrorMessage(payload)`                                      | Reads provider error messages from known object fields or raw strings. | unknown payload                         | string or `null`    | Checks `message`, `error`, `error.message`, and `details.message`.                                       |
+| `extractErrorCode(payload)`                                         | Reads error code, type, or status metadata.                            | unknown payload                         | string or undefined | Checks `code`, `error.code`, `error.type`, and `error.status`.                                           |
+| `classifyStatus(status)`                                            | Maps HTTP status to `AiProviderErrorCategory`.                         | status number                           | category            | Maps `401` and `403` to `authentication`, `429` to `rate_limit`, `5xx` to `server`, else `provider`.     |
+| `getHeader(response, names)`                                        | Returns the first present header value.                                | response, header names                  | string or undefined | Reads `retry-after` and request ID headers (`request-id`, `x-request-id`, provider-specific ID headers). |
+| `fetchWithTimeout(provider, fetchImpl, input, init, timeoutMs)`     | Runs `fetchImpl` with an `AbortController` timeout.                    | provider, fetch, request, init, timeout | `Promise<Response>` | Clears timer once headers arrive. Throws `timeout` or `network` `AiProviderError`.                       |
+| `fetchJsonWithTimeout(provider, fetchImpl, input, init, timeoutMs)` | Runs `fetchImpl` and `parseJsonResponse()` under one abort timeout.    | provider, fetch, request, init, timeout | `Promise<unknown>`  | Keeps timeout active while reading the response body. Clears timer in `finally`.                         |
+| `parseJsonResponse(provider, response)`                             | Reads and parses the response body and throws on non-OK HTTP status.   | provider, `Response`                    | `Promise<unknown>`  | Maps `AbortError` during body read to `timeout` and other read failures to `network`.                    |
+| `collectTextParts(value)`                                           | Recursively extracts non-empty text strings and deduplicates them.     | unknown                                 | string array        | Skips objects where `value.thought === true`.                                                            |
+| `extractOpenAiOutput(payload)`                                      | Extracts text from OpenAI `output_text`, `output`, or `choices`.       | unknown payload                         | string              | Joins extracted parts with newlines.                                                                     |
+| `extractGeminiOutput(payload)`                                      | Extracts text from Gemini `candidates` content parts.                  | unknown payload                         | string              | Throws `safety` `AiProviderError` on `promptFeedback.blockReason` or `GEMINI_SAFETY_FINISH_REASONS`.     |
+| `extractClaudeOutput(payload)`                                      | Extracts text from Claude `content`.                                   | unknown payload                         | string              | Uses `collectTextParts()` joined with newlines.                                                          |
+| `ensureOutput(provider, output)`                                    | Trims output and throws `empty_output` when blank.                     | provider, output string                 | trimmed string      | Rejects blank responses.                                                                                 |
 
-| Function                                                        | Purpose                                          | Inputs                                           | Outputs            | Side effects, errors, security                                      |
-| --------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------ | ------------------ | ------------------------------------------------------------------- |
-| `isObject(value)`                                               | Object type guard.                               | unknown                                          | boolean/type guard | Internal validation.                                                |
-| `withoutUndefined(value)`                                       | Drops undefined object properties.               | object                                           | object             | Used for compact JSON bodies/error metadata.                        |
-| `parseResponsePayload(response)`                                | Reads response text and parses JSON if possible. | `Response`                                       | unknown            | Consumes response body.                                             |
-| `extractErrorMessage(payload)`                                  | Extracts provider error message.                 | unknown payload                                  | string or `null`   | Avoids raw body leakage beyond provider message fields.             |
-| `extractErrorCode(payload)`                                     | Extracts provider error code/status/type.        | unknown payload                                  | string/undefined   | Metadata only.                                                      |
-| `classifyStatus(status)`                                        | Maps HTTP status to error category.              | status number                                    | category           | 401/403 auth, 429 rate limit, 5xx server.                           |
-| `getHeader(response, names)`                                    | Reads first available response header.           | response, header names                           | string/undefined   | Used for retry/request IDs.                                         |
-| `fetchWithTimeout(provider, fetchImpl, input, init, timeoutMs)` | Runs provider fetch with abort timeout.          | provider, fetch, request, init, optional timeout | `Response`         | Throws categorized timeout/network `AiProviderError`; clears timer. |
-| `parseJsonResponse(provider, response)`                         | Parses provider JSON/text and throws on non-OK.  | provider, response                               | payload            | Throws `AiProviderError` with sanitized metadata.                   |
-| `collectTextParts(value)`                                       | Recursively extracts text-ish fields.            | unknown                                          | string array       | Internal output parsing.                                            |
-| `extractOpenAiOutput(payload)`                                  | Extracts OpenAI output text.                     | payload                                          | string             | Handles `output_text`, `output`, and `choices`.                     |
-| `extractGeminiOutput(payload)`                                  | Extracts Gemini output text.                     | payload                                          | string             | Throws safety `AiProviderError` for safety/block finish reasons.    |
-| `extractClaudeOutput(payload)`                                  | Extracts Claude content text.                    | payload                                          | string             | Reads content parts.                                                |
-| `ensureOutput(provider, output)`                                | Requires non-empty output.                       | provider, output                                 | trimmed output     | Throws `empty_output` provider error.                               |
+### Provider adapters
 
-### Provider Adapters
+All three adapters call `fetchJsonWithTimeout()`, extract output text, call `ensureOutput()`, and return `{ output, raw }`.
 
-| File                                  | Function                                             | Purpose                 | Network behavior                                                                                                                                                      |
-| ------------------------------------- | ---------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/entities/ai/providers/openai.ts` | `createOpenAiAdapter(fetchImpl = getDefaultFetch())` | Creates OpenAI adapter. | `POST https://api.openai.com/v1/responses`, `authorization: Bearer`, JSON body with model/instructions/input/temperature/max_output_tokens/metadata.                  |
-| `src/entities/ai/providers/gemini.ts` | `createGeminiAdapter(fetchImpl = getDefaultFetch())` | Creates Gemini adapter. | `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`, `x-goog-api-key`, JSON body with systemInstruction/contents/generationConfig. |
-| `src/entities/ai/providers/claude.ts` | `createClaudeAdapter(fetchImpl = getDefaultFetch())` | Creates Claude adapter. | `POST https://api.anthropic.com/v1/messages`, `x-api-key`, `anthropic-version`, `anthropic-dangerous-direct-browser-access`, JSON body.                               |
+| File                                  | Export                  | Endpoint and headers                                                                                                                                                                      |
+| ------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/entities/ai/providers/openai.ts` | `createOpenAiAdapter()` | `POST https://api.openai.com/v1/responses` with `authorization: Bearer <key>` and JSON fields `model`, `instructions`, `input`, `temperature`, `max_output_tokens`, `metadata`.           |
+| `src/entities/ai/providers/gemini.ts` | `createGeminiAdapter()` | `POST https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent` with `x-goog-api-key` and `systemInstruction`, `contents`, `generationConfig`.                     |
+| `src/entities/ai/providers/claude.ts` | `createClaudeAdapter()` | `POST https://api.anthropic.com/v1/messages` with `x-api-key`, `anthropic-version: 2023-06-01`, `anthropic-dangerous-direct-browser-access: true`, and `max_tokens` defaulting to `1024`. |
 
-Each adapter exposes `generate(request)`, calls `fetchWithTimeout()`, parses JSON, extracts output, and returns `{ output, raw }` or throws formatted provider errors upstream.
-
-## Job Entities
+## Job entities
 
 ### `src/entities/job/model.ts`
 
-Purpose: job, project, attachment, and category types.
-
-Exports:
-
-- `JobCategory`
-- `ProjectAttachment`
-- `JobRecord`
-- `TrackedProject`
-
-No runtime functions.
+This module defines `JobCategory`, `ProjectAttachment`, `JobRecord`, and `TrackedProject`. `JobRecord` includes `postedAt`, `lastInteractionAt`, `bidsText`, `clientName`, `clientType`, `tags`, and `attachments`.
 
 ### `src/entities/job/identity.ts`
 
-Purpose: stable keys and platform ID resolution for jobs/tracked projects.
+This module computes and parses qualified `platform:id` storage keys. `createTrackedProjectKey()` is an internal helper and is not exported.
 
-Functions:
+| Function                                   | Purpose                                                       | Inputs                    | Outputs                        | Side effects, errors, and security                  |
+| ------------------------------------------ | ------------------------------------------------------------- | ------------------------- | ------------------------------ | --------------------------------------------------- |
+| `resolveJobPlatformId(job)`                | Resolves a job platform ID from `platformId` or `url`.        | `platformId` and `url`    | `PlatformId`                   | Delegates to `resolvePlatformId()`.                 |
+| `getJobRecordKey(job)`                     | Builds `<platformId>:<id>` for job deduplication.             | `id`, `platformId`, `url` | string                         | Pure helper.                                        |
+| `resolveTrackedProjectPlatformId(project)` | Resolves a tracked project platform ID from field or URL.     | `platformId` and `url`    | `PlatformId`                   | Delegates to `resolvePlatformId()`.                 |
+| `getTrackedProjectKey(project)`            | Builds `<platformId>:<id>` for a tracked project with an ID.  | project with `id`         | string                         | Pure helper.                                        |
+| `parseQualifiedProjectKey(key)`            | Splits `<platformId>:<id>` and validates the platform prefix. | string                    | `{ platformId, id }` or `null` | Rejects missing separators or unknown platform IDs. |
 
-| Function                                         | Purpose                                          | Inputs               | Outputs                        | Side effects, errors, security                       |
-| ------------------------------------------------ | ------------------------------------------------ | -------------------- | ------------------------------ | ---------------------------------------------------- |
-| `resolveJobPlatformId(job)`                      | Resolves platform ID from job platform or URL.   | job platform/url     | platform ID                    | Falls back through platform resolver.                |
-| `getJobRecordKey(job)`                           | Creates storage key `platform:id`.               | job id/platform/url  | string                         | Used for dedupe.                                     |
-| `resolveTrackedProjectPlatformId(project)`       | Resolves tracked project platform.               | project platform/url | platform ID                    | URL fallback.                                        |
-| `createTrackedProjectKey(projectId, platformId)` | Creates `platform:projectId`.                    | ID, platform         | string                         | Storage key helper.                                  |
-| `getTrackedProjectKey(project)`                  | Creates tracked project key from project object. | project              | string                         | Requires ID.                                         |
-| `parseQualifiedProjectKey(key)`                  | Parses `platform:id` key.                        | string               | `{ platformId, id }` or `null` | Rejects missing separators and unknown platform IDs. |
-
-## Platform Entities
+## Platform entities
 
 ### `src/entities/platform/model.ts`
 
-Purpose: platform IDs, display names, host mapping, and autofill draft type.
+This module defines supported platform identifiers, display names, URL normalization, and `PlatformAutofillDraft`.
 
-Constants:
+This module defines these constants.
 
-- `PLATFORM_IDS = ["mostaql", "khamsat", "nafezly"]`
-- `PLATFORM_DISPLAY_NAMES`
-- internal `PLATFORM_HOSTS`
+- `PLATFORM_IDS = ['mostaql', 'khamsat', 'nafezly']`.
+- `PLATFORM_DISPLAY_NAMES` maps `mostaql` to `'مستقل'`, `khamsat` to `'خمسات'`, and `nafezly` to `'نفذلي'`.
+- Internal `PLATFORM_HOSTS` lists `mostaql.com`, `khamsat.com`, and `nafezly.com`.
 
-Functions:
-
-| Function                                | Purpose                                          | Inputs                         | Outputs               | Side effects, errors, security          |
-| --------------------------------------- | ------------------------------------------------ | ------------------------------ | --------------------- | --------------------------------------- |
-| `isPlatformId(value)`                   | Type guard for known platform IDs.               | unknown                        | boolean/type guard    | Includes unsupported compatibility IDs. |
-| `inferSupportedPlatformIdFromUrl(url)`  | Infers platform from URL host.                   | URL string/undefined           | platform ID or `null` | Uses allowed host helper.               |
-| `inferPlatformIdFromUrl(url, fallback)` | Infers platform with fallback.                   | URL, fallback                  | platform ID           | Pure helper.                            |
-| `resolvePlatformId(value, options)`     | Resolves platform ID from value or URL/fallback. | unknown, optional URL/fallback | platform ID           | Defaults fallback to `mostaql`.         |
-| `getPlatformDisplayName(platformId)`    | Returns display name.                            | platform ID                    | string                | Pure lookup.                            |
+| Function                                | Purpose                                                          | Inputs                    | Outputs                | Side effects, errors, and security                               |
+| --------------------------------------- | ---------------------------------------------------------------- | ------------------------- | ---------------------- | ---------------------------------------------------------------- |
+| `isPlatformId(value)`                   | Checks membership in `PLATFORM_IDS`.                             | unknown                   | type guard             | Accepts only `mostaql`, `khamsat`, and `nafezly`.                |
+| `normalizeSupportedPlatformUrl(url)`    | Validates an `https:` URL on a supported host and strips extras. | optional URL string       | URL string or `null`   | Strips credentials and hash. Rejects non-HTTPS or unknown hosts. |
+| `inferSupportedPlatformIdFromUrl(url)`  | Infers `PlatformId` from an `https:` URL host.                   | optional URL string       | `PlatformId` or `null` | Uses `isAllowedPlatformHostname()`.                              |
+| `inferPlatformIdFromUrl(url, fallback)` | Infers `PlatformId` with a caller-supplied fallback.             | optional URL, fallback ID | `PlatformId`           | Pure helper.                                                     |
+| `resolvePlatformId(value, options)`     | Resolves `PlatformId` from a value, URL, or fallback.            | unknown, optional options | `PlatformId`           | Defaults fallback to `'mostaql'`.                                |
+| `getPlatformDisplayName(platformId)`    | Looks up the Arabic display name for a platform.                 | `PlatformId`              | string                 | Pure lookup.                                                     |
 
 ### `src/entities/platform/url.ts`
 
-Purpose: generic platform URL safety helper.
+This module defines `PlatformUrlOptions` and generic URL safety checks.
 
-Functions:
+| Function                                            | Purpose                                                           | Inputs                              | Outputs              | Side effects, errors, and security                                        |
+| --------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------- | -------------------- | ------------------------------------------------------------------------- |
+| `isAllowedPlatformHostname(hostname, allowedHosts)` | Checks exact lowercase hostname or subdomain match.               | hostname, allowed hosts array       | boolean              | Matches `example.com` and `*.example.com`.                                |
+| `resolvePlatformUrl(value, options)`                | Resolves a URL against `baseUrl` and checks protocol, host, path. | string, `URL`, or null, and options | URL string or `null` | Defaults `allowedProtocols` to `['https:']`. Strips credentials and hash. |
 
-| Function                                            | Purpose                               | Inputs                                                          | Outputs              | Side effects, errors, security                                              |
-| --------------------------------------------------- | ------------------------------------- | --------------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------- |
-| `isAllowedPlatformHostname(hostname, allowedHosts)` | Checks exact or subdomain host match. | hostname, allowed hosts                                         | boolean              | Lowercases host.                                                            |
-| `resolvePlatformUrl(value, options)`                | Resolves and normalizes platform URL. | string/URL/null, base URL, allowed hosts, optional path pattern | URL string or `null` | Requires HTTPS, allowed host, optional path match; strips credentials/hash. |
-
-## Runtime Entities
+## Runtime entities
 
 ### `src/entities/runtime/model.ts`
 
-Purpose: SignalR and monitoring runtime state types.
+This module defines SignalR backend state unions (`IdleSignalRState`, `ConnectingSignalRState`, `ConnectedSignalRState`, `PollingSignalRState`, `BackoffSignalRState`, `SuspendedSignalRState`), `MonitoringFetchFailure`, and `RuntimeState`.
 
-Exports:
-
-- `SignalRLiveStatus`
-- `SignalRFallbackStatus`
-- `SignalRStatus`
-- state interfaces
-- `SignalRState`
-- `MonitoringFetchFailure`
-- `RuntimeState`
-
-Functions:
-
-| Function                        | Purpose                                   | Inputs        | Outputs    | Side effects, errors, security |
-| ------------------------------- | ----------------------------------------- | ------------- | ---------- | ------------------------------ |
-| `isSignalRLiveState(state)`     | Narrows connecting/connected states.      | SignalR state | type guard | Pure helper.                   |
-| `isSignalRFallbackState(state)` | Narrows polling/backoff/suspended states. | SignalR state | type guard | Pure helper.                   |
+| Function                        | Purpose                                                | Inputs         | Outputs    | Side effects, errors, and security |
+| ------------------------------- | ------------------------------------------------------ | -------------- | ---------- | ---------------------------------- |
+| `isSignalRLiveState(state)`     | Narrows to `'connecting'` or `'connected'` states.     | `SignalRState` | type guard | Pure helper.                       |
+| `isSignalRFallbackState(state)` | Narrows to `'polling'`, `'backoff'`, or `'suspended'`. | `SignalRState` | type guard | Pure helper.                       |
 
 ### `src/entities/runtime/signalr.ts`
 
-Purpose: default backend URL and safe redaction.
+This module defines `DEFAULT_SIGNALR_URL = 'https://rasid.runasp.net/jobNotificationHub'` and `redactSignalRUrl(serverUrl)`. `redactSignalRUrl()` accepts only `https:` and `http:` URLs, strips credentials, query strings, and hashes, and falls back to `DEFAULT_SIGNALR_URL` on parse failure or unsupported schemes.
 
-Constants:
-
-- `DEFAULT_SIGNALR_URL = "https://rasid.runasp.net/jobNotificationHub"`
-
-Functions:
-
-| Function                  | Purpose                                             | Inputs     | Outputs | Side effects, errors, security                  |
-| ------------------------- | --------------------------------------------------- | ---------- | ------- | ----------------------------------------------- |
-| `redactSignalRUrl(value)` | Returns origin/path without credentials/query/hash. | URL string | string  | Falls back to packaged default on parse errors. |
-
-## Settings, Monitoring, Prompt Entities
+## Settings, monitoring, and prompt entities
 
 ### `src/entities/settings/model.ts`
 
-Purpose: settings type, supported monitoring platforms, defaults, polling clamps.
+This module defines `NotificationMode`, `AiExecutionMode`, `MonitoredPlatforms`, `SupportedMonitoringPlatformId`, and `ExtensionSettings` (including optional `language?: AppLanguage`).
 
-Important constants:
+This module defines these constants.
 
-- `DEFAULT_POLLING_INTERVAL = 1`
-- `MIN_POLLING_INTERVAL = 1`
-- `MAX_POLLING_INTERVAL = 30`
-- `SUPPORTED_MONITORING_PLATFORM_IDS = ["mostaql", "khamsat", "nafezly"]`
-- `DEFAULT_MONITORED_PLATFORMS`
+- `MIN_POLLING_INTERVAL = 1`.
+- `MAX_POLLING_INTERVAL = 30`.
+- Internal `DEFAULT_POLLING_INTERVAL = 1`.
+- `SUPPORTED_MONITORING_PLATFORM_IDS = ['mostaql', 'khamsat', 'nafezly']`.
+- `DEFAULT_MONITORED_PLATFORMS` sets all three platforms to `true`.
 
-Functions:
-
-| Function                                            | Purpose                                | Inputs                           | Outputs | Side effects, errors, security                        |
-| --------------------------------------------------- | -------------------------------------- | -------------------------------- | ------- | ----------------------------------------------------- |
-| `clampPollingInterval(value, fallback)`             | Coerces interval into supported range. | unknown value, optional fallback | number  | Truncates finite numeric values; 1 to 30 minutes.     |
-| `isPlatformMonitoringEnabled(settings, platformId)` | Checks monitored platform toggle.      | settings, platform ID            | boolean | Defaults to enabled unless value is explicitly false. |
+| Function                                            | Purpose                                               | Inputs                           | Outputs | Side effects, errors, and security                                                    |
+| --------------------------------------------------- | ----------------------------------------------------- | -------------------------------- | ------- | ------------------------------------------------------------------------------------- |
+| `clampPollingInterval(value, fallback)`             | Truncates finite numbers into `[1, 30]` minutes.      | unknown value, optional fallback | number  | Returns `fallback` for `null`, `undefined`, booleans, blank strings, and non-finites. |
+| `isPlatformMonitoringEnabled(settings, platformId)` | Returns whether monitoring is enabled for a platform. | settings, `PlatformId`           | boolean | Returns `true` unless the platform flag is explicitly `false`.                        |
 
 ### `src/entities/monitoring/model.ts`
 
-Purpose: `ExtensionStats` interface with `lastCheck`, `todayCount`, and `todayDate`.
-
-No functions.
+Defines `ExtensionStats` with `lastCheck`, `todayCount`, and `todayDate`.
 
 ### `src/entities/prompt/model.ts`
 
-Purpose: `PromptTemplate` interface with `id`, `title`, and `content`.
+Defines `PromptTemplate` with `id`, `title`, and `content`.
 
-No functions.
+These documents cover related proposal and storage details.
 
-Related docs:
-
-- [`../../10-ai-proposals-and-chatgpt-bridge.md`](../../10-ai-proposals-and-chatgpt-bridge.md)
-- [`../../06-storage-and-state.md`](../../06-storage-and-state.md)
+- [AI proposals and ChatGPT bridge](../../10-ai-proposals-and-chatgpt-bridge.md)
+- [Storage and state](../../06-storage-and-state.md)

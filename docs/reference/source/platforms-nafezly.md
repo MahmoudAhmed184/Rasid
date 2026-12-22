@@ -1,145 +1,100 @@
-# Source Reference: Platform - Nafezly
+# Nafezly platform source reference
 
-Runtime contexts: background monitoring and Nafezly content script.
+This reference describes `src/platforms/nafezly`. These modules run in background monitoring and in the Nafezly content script.
 
 ## `src/platforms/nafezly/index.ts`
 
-Purpose: public Nafezly module barrel.
-
-Exports:
+This module re-exports the public Nafezly symbols. It defines no functions. The module exports these symbols:
 
 - `nafezlyAdapter`
 - `createNafezlyMonitoringAdapter`
 - `parseNafezlyListingHtml`
 - `parseNafezlyProjectHtml`
 
-No functions.
-
 ## `src/platforms/nafezly/feeds.ts`
 
-Purpose: Nafezly monitoring feed URL.
+This module defines the Nafezly projects feed URL. It defines no functions.
 
-Exports:
-
-- `NAFEZLY_FEEDS.projects = "https://nafezly.com/projects"`
-
-No functions.
+- `NAFEZLY_FEEDS.projects` is `'https://nafezly.com/projects'`.
 
 ## `src/platforms/nafezly/monitoring.ts`
 
-Purpose: background monitoring adapter factory.
+This module builds the background monitoring adapter for Nafezly.
 
-Functions:
-
-| Function                                     | Purpose                             | Inputs                          | Outputs                     | Side effects                                                               |
-| -------------------------------------------- | ----------------------------------- | ------------------------------- | --------------------------- | -------------------------------------------------------------------------- |
-| `createNafezlyMonitoringAdapter(htmlParser)` | Creates Nafezly monitoring adapter. | platform monitoring HTML parser | `PlatformMonitoringAdapter` | `resolveFeeds()` returns projects feed when Nafezly monitoring is enabled. |
+| Function                                     | Summary                                 | Inputs                         | Outputs                     | Side effects                                                                                                                                          |
+| -------------------------------------------- | --------------------------------------- | ------------------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createNafezlyMonitoringAdapter(htmlParser)` | Creates the Nafezly monitoring adapter. | `PlatformMonitoringHtmlParser` | `PlatformMonitoringAdapter` | Sets `debugProbeUrl` to `NAFEZLY_FEEDS.projects` and `hydrationDelayMs` to `1000`. Returns the projects feed only when Nafezly monitoring is enabled. |
 
 ## `src/platforms/nafezly/html-parser.ts`
 
-Purpose: parse fetched Nafezly listing/detail HTML.
+This module parses fetched Nafezly listing HTML and project detail HTML.
 
-Functions:
-
-| Function                               | Purpose                                  | Inputs                 | Outputs          | Side effects, errors, security                                                     |
-| -------------------------------------- | ---------------------------------------- | ---------------------- | ---------------- | ---------------------------------------------------------------------------------- |
-| `parseDocument(html)`                  | Creates DOM document.                    | HTML string            | `Document`       | Uses `DOMParser`.                                                                  |
-| `normalizeText(value)`                 | Collapses whitespace.                    | string/null/undefined  | string           | Pure helper.                                                                       |
-| `resolveNafezlyProjectUrl(href)`       | Normalizes project URL.                  | href/null              | URL/null         | Requires HTTPS `nafezly.com` and project path.                                     |
-| `extractNafezlyProjectId(url)`         | Extracts project ID.                     | URL string             | ID/null          | Uses `/project/<id>` path.                                                         |
-| `findSectionContent(doc, headingText)` | Finds detail section by heading.         | document, heading text | element/null     | DOM query helper.                                                                  |
-| `parseDetailRows(section)`             | Converts detail rows to label/value map. | parent node            | record           | DOM query helper.                                                                  |
-| `parseNafezlyListingHtml(html)`        | Parses project cards.                    | HTML string            | `JobRecord[]`    | Deduplicates by ID; extracts title, preview, poster, budget, duration, bids, time. |
-| `parseNafezlyProjectHtml(html)`        | Parses detail page.                      | HTML string            | partial job/null | Extracts description, status, date, duration, budget, bids, client, tags.          |
+| Function                               | Summary                                                      | Inputs                         | Outputs                       | Side effects, errors, and security                                                                                                                                       |
+| -------------------------------------- | ------------------------------------------------------------ | ------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `parseDocument(html)`                  | Creates a sanitized DOM `Document`.                          | HTML string                    | `Document`                    | Calls `parseSafeDocument()` from `src/shared/dom/safe-html.ts`.                                                                                                          |
+| `normalizeText(value)`                 | Collapses whitespace and trims text.                         | String, `null`, or `undefined` | String                        | Pure helper.                                                                                                                                                             |
+| `resolveNafezlyProjectUrl(href)`       | Normalizes a Nafezly project URL.                            | `href` or `null`               | URL string or `null`          | Requires `https://nafezly.com` and a `/project/<id>` path.                                                                                                               |
+| `extractNafezlyProjectId(url)`         | Extracts the numeric project ID from a normalized URL.       | URL string                     | ID string or `null`           | Matches `/project/(\d+)`.                                                                                                                                                |
+| `findSectionContent(doc, headingText)` | Finds a `.main-nafez-box-styles` block by `.mb-1` heading.   | `Document`, heading string     | `HTMLElement` or `null`       | Pure DOM query helper.                                                                                                                                                   |
+| `parseDetailRows(section)`             | Converts `.col-12.row` child columns into a label-value map. | `ParentNode`                   | String record                 | Reads only the first two direct child `div` columns per row.                                                                                                             |
+| `parseNafezlyListingHtml(html)`        | Parses `.project-box` cards into `JobRecord` items.          | HTML string                    | `JobRecord[]`                 | Deduplicates by ID. Extracts `description`, `poster`, `budget`, `duration`, `bidsText`, `time`, and ISO `postedAt` via `parseJobPostedAt()`. Sets `status` to `'مفتوح'`. |
+| `parseNafezlyProjectHtml(html)`        | Parses project detail sections and skill tags.               | HTML string                    | Partial `JobRecord` or `null` | Extracts `description`, `status`, `postedAt`, `duration`, `budget`, `bidsText`, `clientName`, and `tags`. Returns `null` when all fields are empty.                      |
 
 ## `src/platforms/nafezly/adapter.ts`
 
-Purpose: Nafezly content adapter.
+This module exports `nafezlyAdapter`, the `PlatformAdapter` implementation for Nafezly. It defines `NAFEZLY_MATCHES` as `['https://nafezly.com/*']`.
 
-Constants:
+| Function           | Summary                                               | Inputs | Outputs        | Side effects, errors, and security            |
+| ------------------ | ----------------------------------------------------- | ------ | -------------- | --------------------------------------------- |
+| `isContextValid()` | Checks that extension runtime and storage exist.      | None   | Boolean        | Catches invalidated-context access errors.    |
+| `matchPage(url)`   | Classifies a Nafezly URL as `'project'` or `'other'`. | `URL`  | `PlatformPage` | Uses `extractNafezlyProjectId(url.pathname)`. |
 
-- `NAFEZLY_MATCHES = ["https://nafezly.com/*"]`
-
-Functions:
-
-| Function           | Purpose                              | Inputs | Outputs        | Side effects, errors, security                 |
-| ------------------ | ------------------------------------ | ------ | -------------- | ---------------------------------------------- |
-| `isContextValid()` | Checks extension APIs are available. | none   | boolean        | Catches runtime access errors.                 |
-| `matchPage(url)`   | Classifies Nafezly page.             | URL    | `PlatformPage` | Project pages use `extractNafezlyProjectId()`. |
-
-Exports:
-
-- `nafezlyAdapter`
-
-Adapter behavior:
-
-- `extractProposalSource()` delegates to `extractNafezlyProposalSource()`
-- `applyProposalAutofill()` delegates to `applyNafezlyProposalAutofill()`
-- UI contribution `nafezly.project-panel` waits for offer section before mounting
+The adapter delegates `extractProposalSource()` to `extractNafezlyProposalSource()` and `applyProposalAutofill()` to `applyNafezlyProposalAutofill()`. It registers one UI contribution with ID `nafezly.project-panel` for `'project'` pages, which returns `'deferred'` until `#add-offer` exists. It also implements `getObservationTargets()` using `NAFEZLY_SELECTORS.observation.targets`.
 
 ## `src/platforms/nafezly/selectors.ts`
 
-Purpose: selector registry and DOM query helpers.
+This module holds the Nafezly CSS selector registry and DOM query helpers. It exports `NAFEZLY_SELECTORS` with `project`, `autofill`, `panel`, and `observation` groups.
 
-Exports:
-
-- `NAFEZLY_SELECTORS`
-- `extractNafezlyProjectId()`
-- `queryFirst()`
-- `queryAll()`
-
-Functions:
-
-| Function                            | Purpose                                          | Inputs          | Outputs       | Side effects                           |
-| ----------------------------------- | ------------------------------------------------ | --------------- | ------------- | -------------------------------------- |
-| `extractNafezlyProjectId(pathname)` | Extracts project ID from path.                   | pathname        | string        | Returns empty string when not matched. |
-| `queryFirst(root, selectors)`       | Finds first matching element from selector list. | root, selectors | element/null  | DOM query helper.                      |
-| `queryAll(root, selector)`          | Finds all elements for one selector.             | root, selector  | element array | DOM query helper.                      |
+| Function                            | Summary                                                  | Inputs                              | Outputs           | Side effects                                  |
+| ----------------------------------- | -------------------------------------------------------- | ----------------------------------- | ----------------- | --------------------------------------------- |
+| `extractNafezlyProjectId(pathname)` | Extracts the numeric project ID from a pathname.         | Pathname string                     | String            | Returns an empty string when no match exists. |
+| `queryFirst(root, selectors)`       | Returns the first matching element from a selector list. | `ParentNode`, selector list         | Element or `null` | Pure DOM query helper.                        |
+| `queryAll(root, selectors)`         | Returns deduplicated elements for one or more selectors. | `ParentNode`, string or string list | Element array     | Uses a `Set` to preserve unique elements.     |
 
 ## `src/platforms/nafezly/content/data.ts`
 
-Purpose: content-script current page data extraction for proposal context.
+This module extracts live project data from Nafezly project pages for tracking and AI proposal prompts.
 
-Functions:
-
-| Function                              | Purpose                                | Inputs                      | Outputs              | Side effects                         |
-| ------------------------------------- | -------------------------------------- | --------------------------- | -------------------- | ------------------------------------ |
-| `normalizeText(value)`                | Collapses whitespace.                  | string/null/undefined       | string               | Pure helper.                         |
-| `findSection(doc, headingText)`       | Finds page section by heading.         | document, heading text      | element/null         | DOM query helper.                    |
-| `parseDetailRows(section)`            | Converts detail rows to record.        | parent node                 | record               | DOM query helper.                    |
-| `getTitle(doc)`                       | Extracts project title.                | document                    | string               | DOM read.                            |
-| `getDescription(doc)`                 | Extracts project description.          | document                    | string               | DOM read.                            |
-| `extractNafezlyProposalSource(input)` | Builds tracked project and AI context. | project page, document, URL | proposal source/null | Uses detail rows and DOM extraction. |
+| Function                              | Summary                                            | Inputs                          | Outputs                            | Side effects                                                                                                                                                     |
+| ------------------------------------- | -------------------------------------------------- | ------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `normalizeText(value)`                | Collapses whitespace and trims text.               | String, `null`, or `undefined`  | String                             | Pure helper.                                                                                                                                                     |
+| `findSection(doc, headingText)`       | Finds a `.main-nafez-box-styles` block by heading. | `Document`, heading string      | `HTMLElement` or `null`            | Pure DOM query helper.                                                                                                                                           |
+| `parseDetailRows(section)`            | Converts `.col-12.row` columns into a record.      | `ParentNode`                    | String record                      | Reads the first two direct child `div` columns per row.                                                                                                          |
+| `getTitle(doc)`                       | Extracts the project title.                        | `Document`                      | String                             | Checks `meta[name="nafezly-title"]`, then `doc.title` without the Nafezly suffix, then `h1`.                                                                     |
+| `getDescription(doc)`                 | Extracts the project description.                  | `Document`                      | String                             | Reads `h2.naskh, h2` inside the `تفاصيل المشروع` section.                                                                                                        |
+| `extractNafezlyProposalSource(input)` | Builds the tracked project record and AI context.  | Project page, `Document`, `URL` | `PlatformProposalSource` or `null` | Returns `null` if `title`, `description`, or `projectId` is missing. Computes `minBudget` via `parseBudgetFloor()` and `durationDays` via `parseDurationDays()`. |
 
 ## `src/platforms/nafezly/content/autofill.ts`
 
-Purpose: Nafezly proposal autofill.
+This module applies queued proposal drafts on authenticated Nafezly project pages. It defines `NAFEZLY_AUTOFILLED_CLASS` as `'rasid-nafezly-autofilled'`.
 
-Functions:
-
-| Function                              | Purpose                                | Inputs                        | Outputs               | Side effects, errors, security                                                               |
-| ------------------------------------- | -------------------------------------- | ----------------------------- | --------------------- | -------------------------------------------------------------------------------------------- |
-| `getAuthState(doc)`                   | Detects logged-in state from page DOM. | document                      | boolean               | DOM read.                                                                                    |
-| `applyNafezlyProposalAutofill(input)` | Applies queued proposal draft.         | project page, document, draft | `AutofillApplyResult` | Rejects project mismatch; retries when form not ready; writes form value through DOM helper. |
+| Function                              | Summary                                              | Inputs                          | Outputs               | Side effects, errors, and security                                                                                                                                                                                                   |
+| ------------------------------------- | ---------------------------------------------------- | ------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `getAuthState(doc)`                   | Reads `meta[name="is_auth"]` to check login state.   | `Document`                      | Boolean               | Returns `true` only when `content` equals `'1'`.                                                                                                                                                                                     |
+| `applyNafezlyProposalAutofill(input)` | Writes proposal, amount, and duration form controls. | Project page, `Document`, draft | `AutofillApplyResult` | Rejects mismatched `projectId` and logged-out pages. Returns `'retry'` if the textarea is absent. Avoids reusing `durationInput` as `amountInput`. Uses `setFormControlValue()` with keyboard events and scrolls the form into view. |
 
 ## `src/platforms/nafezly/content/project-panel.ts`
 
-Purpose: injects Nafezly project panel.
+This module injects the localized `#rasid-nafezly-panel` aside element into Nafezly project pages.
 
-Types:
+| Function                          | Summary                                         | Inputs                     | Outputs            | Side effects                                                                                                                                                      |
+| --------------------------------- | ----------------------------------------------- | -------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getCurrentUrl(doc)`              | Reads the current document location as a `URL`. | `Document`                 | `URL`              | Falls back to `globalThis.location.href` if `doc.defaultView` is absent.                                                                                          |
+| `createPanelRoot(doc)`            | Replaces any existing panel root element.       | `Document`                 | `HTMLElement`      | Removes `#rasid-nafezly-panel` if present and creates a new `<aside>`.                                                                                            |
+| `mountNafezlyProjectPanel(input)` | Mounts tracking and proposal controls.          | Page, `Document`, services | `PlatformDisposer` | Sets `dir` and `lang`, loads prompts and tracking state, handles bridge or autofill output, subscribes to `onLanguageChange()`, and removes the panel on dispose. |
 
-- `ProjectPage`
-- `MountNafezlyProjectPanelInput`
+## Related documentation
 
-Functions:
-
-| Function                          | Purpose                         | Inputs                   | Outputs  | Side effects                                                    |
-| --------------------------------- | ------------------------------- | ------------------------ | -------- | --------------------------------------------------------------- |
-| `getCurrentUrl(doc)`              | Gets document URL.              | document                 | `URL`    | DOM/location read.                                              |
-| `createPanelRoot(doc)`            | Creates panel root element.     | document                 | element  | DOM creation.                                                   |
-| `mountNafezlyProjectPanel(input)` | Mounts tracking/proposal panel. | page, document, services | disposer | DOM injection, tracking/proposal service calls, toast messages. |
-
-Related docs:
-
-- [`../../09-content-scripts-and-platforms.md`](../../09-content-scripts-and-platforms.md)
-- [`../../18-adding-a-platform.md`](../../18-adding-a-platform.md)
+- [Content scripts and platforms](../../09-content-scripts-and-platforms.md)
+- [Adding a platform](../../18-adding-a-platform.md)
+- [Shared DOM, internationalization, network, parsing, and config source reference](shared-dom-network-utils.md)

@@ -1,8 +1,10 @@
-# Rasid Test Suite
+# Rasid test suite
 
-The test suite is TypeScript-first and mirrors `src/` and `entrypoints/` ownership where practical.
+This guide explains how to run the Rasid test suite and locate test files.
 
-## Commands
+## Run extension tests
+
+Run these commands from the repository root:
 
 ```bash
 npm test
@@ -10,48 +12,82 @@ npm run test:typecheck
 npm run test:unit
 npm run test:integration
 npm run test:coverage
-npm run test:e2e:chrome
-npm run test:e2e:firefox
-dotnet restore server/src/Rasid.Server.sln --locked-mode
-dotnet build server/src/Rasid.Server.sln -c Release --no-restore
-dotnet test server/src/Rasid.Server.sln -c Release --no-build
 ```
 
-`npm test` runs test TypeScript checking, then the Vitest unit and integration slices.
+`npm test` runs `test:typecheck`, `test:unit`, and `test:integration` in sequence.
 
-Chrome E2E requires a built Chrome extension:
+- `test:typecheck` runs `tsc -p tests/tsconfig.json --noEmit`.
+- `test:unit` runs Vitest on `tests/src/entities`, `tests/src/shared`, and `tests/src/platforms`.
+- `test:integration` runs Vitest on `tests/src/app`, `tests/src/features`, and `tests/entrypoints`.
+- `test:coverage` runs Vitest with the V8 provider and writes reports to `coverage/vitest`.
+
+## Run browser end-to-end tests
+
+For Chrome, build the extension first, then run the Playwright Chromium project:
 
 ```bash
 npm run build:chrome
 npm run test:e2e:chrome
 ```
 
-Firefox E2E requires a built Firefox extension and a Playwright Firefox browser runtime:
+For Firefox, install the Playwright Firefox browser once, then run the Firefox gate:
 
 ```bash
 npx playwright install firefox
-npm run build:firefox
-npm run lint:firefox
 npm run test:e2e:firefox
 ```
 
-The Firefox gate combines generated-manifest assertions, `web-ext run` temporary add-on installation, and Playwright Firefox rendering checks for generated popup/dashboard pages.
+`test:e2e:firefox` runs `build:firefox`, `lint:firefox`, the Vitest Firefox checks with `RASID_RUN_FIREFOX_BROWSER_SMOKE=1`, and the Playwright `firefox-browser` project. Run both browser projects together with `npm run test:e2e`.
 
-The server commands validate the optional `net10.0` backend solution the same way CI does: locked restore, Release build, then xUnit v3 tests through the Microsoft Testing Platform runner. Server tests use the ASP.NET Core test host for endpoint smoke tests, admin broadcast validation, startup validation, Khamsat freshness, and scraper behavior.
+## Run backend tests
 
-## Layout
+Run these commands from the repository root to validate the optional `net10.0` SignalR backend:
 
-- `tests/support/`: typed helpers for assertions, fixtures, DOM, fake storage, fake browser state, and timers.
-- `tests/fixtures/`: deterministic marketplace HTML, AI responses, and backup payloads.
-- `tests/src/`: unit and integration tests mirroring source ownership.
-- `tests/entrypoints/`: generated-manifest, bridge entrypoint, and release-policy tests.
-- `tests/e2e/chrome/`: Playwright Chromium extension smoke tests.
-- `tests/e2e/firefox/`: Firefox manifest, temporary-install, and generated-page browser smoke tests.
+```bash
+dotnet restore server/src/Rasid.Server.sln --locked-mode
+dotnet build server/src/Rasid.Server.sln -c Release --no-restore
+dotnet test server/src/Rasid.Server.sln -c Release --no-build
+```
 
-## Fixture Policy
+The backend test project uses xUnit v3 and `Microsoft.Testing.Platform`, configured in [global.json](../global.json) and [Rasid.Server.Tests.csproj](../server/tests/Rasid.Server.Tests/Rasid.Server.Tests.csproj).
 
-Tests must not call live marketplaces, AI providers, ChatGPT, or external SignalR services. Use static HTML/JSON fixtures, fake fetch responses, fake browser APIs, fake storage, and local Playwright route fulfillment.
+## Repository layout and file counts
 
-## Coverage Notes
+The `tests/` directory contains 135 tracked files. Regenerate these counts with `git ls-files`:
 
-Current coverage includes manifest-policy checks, unlisted ChatGPT bridge entrypoint tests, background bridge/admin-message handlers, popup admin banner behavior, monitoring fetch failure/freshness behavior, Firefox generated-page tests, and backend health/provider/admin-broadcast/startup/Khamsat tests.
+```bash
+git ls-files tests | wc -l
+git ls-files 'tests/src/**/*.test.ts' 'tests/src/*.test.ts' | wc -l
+git ls-files 'tests/entrypoints/**/*.test.ts' 'tests/entrypoints/*.test.ts' | wc -l
+git ls-files 'tests/e2e/chrome/*.spec.ts' | wc -l
+git ls-files 'tests/e2e/firefox/*.spec.ts' 'tests/e2e/firefox/*.test.ts' | wc -l
+git ls-files 'server/tests/**/*Tests.cs' | wc -l
+```
+
+Current breakdown across `tests/` and `server/tests/`:
+
+- `tests/src/` has 101 Vitest test files, with 18 in `app`, 11 in `entities`, 26 in `features`, 24 in `platforms`, and 22 in `shared`.
+- `tests/entrypoints/` has 5 Vitest test files covering background, bridge, Mostaql content, manifest policy, and test policy checks.
+- `tests/e2e/chrome/` has 3 Playwright specs named `extension-smoke.spec.ts`, `end-to-end-workflows.spec.ts`, and `dashboard-screenshots.spec.ts`.
+- `tests/e2e/firefox/` has 1 Playwright spec named `generated-pages.spec.ts` and 2 Vitest files named `manifest-smoke.test.ts` and `web-ext-run-smoke.test.ts`.
+- `tests/fixtures/` has 12 deterministic HTML and JSON fixture files.
+- `tests/support/` has 8 shared test helper files.
+- `tests/` root and `tests/e2e/` hold `README.md`, `tsconfig.json`, and `extension-fixtures.ts`.
+- `server/tests/Rasid.Server.Tests/` has 14 xUnit v3 `*Tests.cs` files plus project, lock, and factory helper files.
+
+## Configuration files
+
+- [vitest.config.ts](../vitest.config.ts) uses the Node environment, loads `tests/support/setup-vitest.ts`, enables `restoreMocks`, `clearMocks`, and `mockReset`, and excludes `tests/e2e/chrome/**`.
+- [playwright.config.ts](../playwright.config.ts) uses `timeout: 45_000`, `workers: 1`, `fullyParallel: false`, and defines projects `chromium-extension` and `firefox-browser`.
+- [tests/tsconfig.json](tsconfig.json) extends `tsconfig.json` with `allowJs: false`, `noEmit: true`, and `types: ['node', 'vitest']`.
+
+## Fixture policy
+
+Tests must not call live marketplaces, AI providers, ChatGPT, or external SignalR services. Use static fixtures, fake fetch handlers, fake browser APIs, fake storage, and Playwright route fulfillment.
+
+## Notable test coverage
+
+- `tests/src/shared/parsing/duration.test.ts` verifies compound Arabic durations, sub-day zero returns, and word-boundary matching.
+- `tests/src/shared/i18n/i18n.test.ts` verifies Arabic and English key parity, literal `$` parameter interpolation, fallback behavior, date formatting, and browser locale detection.
+- `tests/e2e/chrome/dashboard-screenshots.spec.ts` captures Arabic RTL and English LTR screenshots for dashboard tabs, popups, and injected platform panels into `screenshots/`, which Git ignores.
+- `server/tests/Rasid.Server.Tests/` covers admin broadcasts, crawler retries, challenge fallback, endpoints, SQLite and in-memory caches, rate limiting, and startup validation. It also tests the SignalR hub, channel broadcasting, Khamsat freshness, and platform scrapers.

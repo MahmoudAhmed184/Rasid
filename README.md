@@ -1,197 +1,206 @@
 # Rasid | راصد
 
-Rasid is a private cross-browser Manifest V3 WebExtension for Arabic freelancing platforms. It monitors supported job feeds, filters noisy listings, sends browser notifications, tracks projects, and helps draft proposals through a user-mediated ChatGPT bridge. Direct AI-provider requests are available only in intentionally unsafe side builds.
+Rasid is a cross-browser Manifest V3 WebExtension for Arabic freelancing platforms. It monitors Mostaql, Khamsat, and Nafezly, filters listings, sends desktop notifications, tracks projects, and drafts proposals in English and Arabic. Standard builds use a user-mediated ChatGPT bridge. Direct AI provider requests exist only in builds compiled with `WXT_ENABLE_UNSAFE_DIRECT_AI=true`.
 
-ملخص بالعربية: راصد إضافة للمتصفحات تتابع فرص العمل الحر في منصات عربية مدعومة، تعرض تنبيهات، تحفظ المشاريع المتابعة، وتساعد في تجهيز عروض العمل عبر فتح ChatGPT مع نص جاهز للمراجعة اليدوية. الاتصال المباشر بمزودي AI موجود فقط في بناء جانبي غير آمن.
+ملخص بالعربية: راصد إضافة متصفح تتابع فرص العمل الحر على مستقل وخمسات ونفذلي، ترسل تنبيهات فردية للمشاريع، تحفظ المشاريع المتابعة، وتساعد في تجهيز العروض باللغتين العربية والإنجليزية عبر ChatGPT للمراجعة اليدوية. الاتصال المباشر بمزودي الذكاء الاصطناعي متاح فقط في بناء جانبي غير آمن.
 
 ## Contents
 
-- [Project Status](#project-status)
-- [Supported Platforms](#supported-platforms)
-- [Browser Support](#browser-support)
-- [Main Capabilities](#main-capabilities)
-- [What Ships In This Repo](#what-ships-in-this-repo)
-- [How The Extension Works](#how-the-extension-works)
-- [Architecture Overview](#architecture-overview)
-- [Repository Layout](#repository-layout)
-- [Key Files](#key-files)
-- [Getting Started](#getting-started)
-- [Development Commands](#development-commands)
-- [Build Commands](#build-commands)
-- [GitHub Release Flow](#github-release-flow)
-- [Loading In Chrome](#loading-in-chrome)
-- [Loading In Firefox](#loading-in-firefox)
-- [Configuration Overview](#configuration-overview)
-- [AI Proposal Modes](#ai-proposal-modes)
-- [ChatGPT Bridge Behavior](#chatgpt-bridge-behavior)
-- [SignalR And Polling](#signalr-and-polling)
-- [Content Scripts](#content-scripts)
-- [Offscreen And Local Tasks](#offscreen-and-local-tasks)
-- [Storage And Privacy](#storage-and-privacy)
+- [Project status](#project-status)
+- [Supported platforms](#supported-platforms)
+- [Browser support](#browser-support)
+- [Main capabilities](#main-capabilities)
+- [What ships in this repository](#what-ships-in-this-repository)
+- [How the extension works](#how-the-extension-works)
+- [Architecture overview](#architecture-overview)
+- [Repository layout](#repository-layout)
+- [Key files](#key-files)
+- [Getting started](#getting-started)
+- [Development commands](#development-commands)
+- [Build commands](#build-commands)
+- [GitHub release flow](#github-release-flow)
+- [Loading in Chrome](#loading-in-chrome)
+- [Loading in Firefox](#loading-in-firefox)
+- [Configuration overview](#configuration-overview)
+- [AI proposal modes](#ai-proposal-modes)
+- [ChatGPT bridge behavior](#chatgpt-bridge-behavior)
+- [SignalR and polling](#signalr-and-polling)
+- [Content scripts](#content-scripts)
+- [Offscreen and local tasks](#offscreen-and-local-tasks)
+- [Storage and privacy](#storage-and-privacy)
 - [Permissions](#permissions)
-- [Security Notes](#security-notes)
-- [Backup Import And Export](#backup-import-and-export)
-- [Testing And Validation](#testing-and-validation)
-- [Release Checklist](#release-checklist)
+- [Security notes](#security-notes)
+- [Backup import and export](#backup-import-and-export)
+- [Testing and validation](#testing-and-validation)
+- [Release checklist](#release-checklist)
 - [Troubleshooting](#troubleshooting)
-- [Documentation Index](#documentation-index)
-- [Known Limitations](#known-limitations)
-- [Contributing And Maintenance](#contributing-and-maintenance)
+- [Documentation index](#documentation-index)
+- [Known limitations](#known-limitations)
+- [Contributing and maintenance](#contributing-and-maintenance)
 
-## Project Status
+## Project status
 
-| Field                          | Current value                                                                        |
-| ------------------------------ | ------------------------------------------------------------------------------------ |
-| Package name                   | `rasid`                                                                              |
-| Extension name                 | `Rasid \| راصد`                                                                      |
-| Version                        | `1.0.0`                                                                              |
-| Manifest version               | MV3                                                                                  |
-| Build system                   | WXT `^0.20.26`                                                                       |
-| Language                       | TypeScript                                                                           |
-| Runtime requirement            | Node.js `>=20.19.0`                                                                  |
-| Browser targets                | Chrome MV3 and Firefox MV3                                                           |
-| Main extension release surface | Mostaql, Khamsat, Nafezly, injected ChatGPT bridge, default SignalR backend          |
-| Unsafe side-build surface      | Optional direct OpenAI/Gemini/Claude calls behind `WXT_ENABLE_UNSAFE_DIRECT_AI=true` |
+Current project values:
 
-## Supported Platforms
+| Field               | Current value                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------- |
+| Package name        | `rasid`                                                                               |
+| Extension name      | `Rasid \| راصد`                                                                       |
+| Version             | `1.3.1`                                                                               |
+| Manifest version    | MV3                                                                                   |
+| Build system        | WXT `^0.21.5`                                                                         |
+| Language            | TypeScript `^6.0.3` and .NET `10.0` (backend)                                         |
+| Node.js requirement | `>=20.19.0`                                                                           |
+| .NET SDK pin        | `10.0.404` (`global.json`, `latestFeature` roll-forward)                              |
+| Browser targets     | Chrome MV3 and Firefox MV3                                                            |
+| UI languages        | Arabic (`ar`, right to left) and English (`en`, left to right)                        |
+| Standard build      | Mostaql, Khamsat, Nafezly, injected ChatGPT bridge, and default SignalR backend       |
+| Direct AI build     | Optional OpenAI, Gemini, and Claude calls gated by `WXT_ENABLE_UNSAFE_DIRECT_AI=true` |
 
-The shipped extension registry is [`src/platforms/registry.ts`](src/platforms/registry.ts). It registers only `mostaql`, `khamsat`, and `nafezly`.
+## Supported platforms
 
-| Platform | Background monitoring | SignalR payloads | Content script               | Proposal drafting | Autofill | Export                         |
-| -------- | --------------------- | ---------------- | ---------------------------- | ----------------- | -------- | ------------------------------ |
-| Mostaql  | Yes                   | Yes              | Yes, `https://mostaql.com/*` | Yes               | Yes      | Yes, project/message ZIP flows |
-| Khamsat  | Yes                   | Yes              | Yes, `https://khamsat.com/*` | Yes               | Yes      | No platform export flow        |
-| Nafezly  | Yes                   | Yes              | Yes, `https://nafezly.com/*` | Yes               | Yes      | No platform export flow        |
+`src/platforms/registry.ts` registers three platforms: `mostaql`, `khamsat`, and `nafezly`.
 
-## Browser Support
+| Platform | Background monitoring | SignalR payloads | Content script               | Proposal drafting | Autofill | Export                        |
+| -------- | --------------------- | ---------------- | ---------------------------- | ----------------- | -------- | ----------------------------- |
+| Mostaql  | Yes                   | Yes              | Yes, `https://mostaql.com/*` | Yes               | Yes      | Yes, project and message ZIPs |
+| Khamsat  | Yes                   | Yes              | Yes, `https://khamsat.com/*` | Yes               | Yes      | No                            |
+| Nafezly  | Yes                   | Yes              | Yes, `https://nafezly.com/*` | Yes               | Yes      | No                            |
 
-| Browser target        | Build command           | Output directory   | Manifest notes                                                                                                                          |
-| --------------------- | ----------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Chrome / Chromium MV3 | `npm run build:chrome`  | `dist/chrome-mv3`  | Background service worker, content scripts, `offscreen` permission, `minimum_chrome_version: "120"`                                     |
-| Firefox MV3           | `npm run build:firefox` | `dist/firefox-mv3` | Background script output generated by WXT, no `offscreen` permission, Gecko ID `rasid@mostaql-notifier`, strict minimum Firefox `140.0` |
-| Firefox for Android   | `npm run build:firefox` | `dist/firefox-mv3` | Gecko Android strict minimum version `142.0`                                                                                            |
+## Browser support
 
-WXT rewrites the source popup/dashboard entrypoints into generated extension pages such as `popup.html` and `dashboard.html` in the build output.
+This table compares the generated browser builds:
 
-## Main Capabilities
+| Browser target      | Build command           | Output directory   | Manifest details                                                                                                                               |
+| ------------------- | ----------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chrome MV3          | `npm run build:chrome`  | `dist/chrome-mv3`  | Background service worker, `offscreen` permission, `minimum_chrome_version: "120"`, `optional_host_permissions`                                |
+| Firefox MV3         | `npm run build:firefox` | `dist/firefox-mv3` | WXT background script, no `offscreen` permission, Gecko ID `rasid@mostaql-notifier`, `strict_min_version: "140.0"`, `optional_permissions` too |
+| Firefox for Android | `npm run build:firefox` | `dist/firefox-mv3` | Gecko Android `strict_min_version: "142.0"`                                                                                                    |
 
-- Feed monitoring for Mostaql, Khamsat, and Nafezly.
-- SignalR-first realtime notifications with polling fallback and a polling-only mode.
-- Manual polling and source diagnostics from the popup.
-- Browser notifications with stored click payloads and optional generated notification audio.
-- Dashboard overview, filters, prompt manager, quick proposal template, tracked projects, Mostaql bid tracker, settings, and backup import/export.
-- Platform content panels for project tracking and proposal generation.
-- Proposal generation through bridge mode in normal builds.
-- Unsafe direct OpenAI, Gemini, or Claude requests only when building with `WXT_ENABLE_UNSAFE_DIRECT_AI=true`.
-- ChatGPT bridge mode for user-mediated prompt insertion into `chatgpt.com` or `chat.openai.com` after optional host permission approval.
-- Admin broadcasts received from the backend and shown as browser notifications plus a popup banner.
-- Mostaql export tools that generate ZIP downloads from bundled code and bounded remote attachment fetches.
+WXT outputs generated pages such as `popup.html` and `dashboard.html` in the build directory. Firefox builds also declare `data_collection_permissions.required: ["websiteContent"]` in `browser_specific_settings.gecko`.
 
-## What Ships In This Repo
+## Main capabilities
+
+Rasid provides these features:
+
+- Background feed monitoring for Mostaql, Khamsat, and Nafezly with a 1-minute default and minimum check interval.
+- SignalR realtime job delivery with automatic polling fallback and a polling-only option.
+- Manual scanning and source diagnostics from the popup.
+- Individual desktop notifications per job with a 300 ms stagger and optional chime audio played once per batch.
+- Bilingual Arabic and English UI in the popup, dashboard, notifications, and injected platform panels with live direction switching.
+- Dashboard tabs for overview, filters, prompt templates, quick proposal template, tracked projects, Mostaql bid tracker, settings, and backup import and export.
+- Light and dark theme adaptation using CSS variables on Mostaql injected widgets and modals.
+- User-mediated ChatGPT bridge prompt injection for `chatgpt.com` and `chat.openai.com` after optional host permission approval.
+- Direct OpenAI, Gemini, and Claude requests only when built with `WXT_ENABLE_UNSAFE_DIRECT_AI=true`.
+- Backend admin broadcast reception displayed in the popup banner and desktop notifications.
+- Mostaql project and message export into ZIP archives with bounded remote attachment downloads.
+
+## What ships in this repository
+
+The repository contains these parts:
 
 - WebExtension source under `entrypoints/` and `src/`.
-- Static icons under `public/icons/`.
-- WXT, TypeScript, ESLint, Prettier, web-ext, Vitest, and Playwright test configuration.
-- Optional .NET 10 backend source under `server/`, which is out of the WebExtension release package unless the repository owner decides otherwise.
+- Static icons under `public/icons/` and platform logos under `public/platforms/`.
+- Build, lint, format, Vitest, Playwright, and `web-ext` configuration at the root.
+- Optional ASP.NET Core SignalR backend under `server/`. It is excluded from WebExtension release ZIPs.
 
-The browser extension does not execute remote scripts. AI provider calls and marketplace/backend fetches are network requests made by bundled extension code.
+The extension runs only bundled code and does not execute remote scripts.
 
-## How The Extension Works
+## How the extension works
 
-1. `entrypoints/background.ts` creates the background app and registers lifecycle, alarm, download, notification, and runtime-message handlers.
-2. `src/app/background/create-background-services.ts` composes storage, platform monitoring adapters, notification/audio/download services, SignalR, offscreen/local tasks, prompt templates, and proposal generation.
-3. Polling uses platform monitoring adapters to fetch HTML, parse listings, hydrate new jobs, apply filters, store state, and publish notifications.
-4. SignalR listens for `NewJobsDetected` from the default backend and sends normalized jobs through the same downstream publishing path as polling.
-5. Content scripts mount platform-specific UI only on matching pages and use a narrowed repository surface for prompts, proposals, and tracking.
-6. Normal proposal generation renders a bridge prompt, stores it briefly, opens or focuses the normalized ChatGPT URL, and injects the unlisted bridge script after permission approval. Unsafe side builds may instead call the selected direct provider.
+The extension runs through this sequence:
 
-## Architecture Overview
+1. `entrypoints/background.ts` creates the background app and attaches lifecycle, alarm, download, notification, and runtime message handlers.
+2. `src/app/background/create-background-services.ts` wires storage, platform monitoring adapters, notifications, audio, downloads, SignalR, offscreen or local tasks, prompt templates, and proposal generation.
+3. Polling fetches marketplace HTML, checks for anti-bot challenges, parses listings, filters jobs before ingestion, hydrates new items, saves state, and sends notifications.
+4. SignalR listens for `NewJobsDetected` on the default backend and routes normalized jobs through the same batch publisher as polling.
+5. Content scripts mount platform UI only on matching domains and receive narrowed repositories for prompts, proposals, and project tracking.
+6. Standard proposal generation renders a prompt, saves it in `pendingChatGptPrompt`, opens or focuses the ChatGPT tab, and injects `/chatgpt-bridge.js` after permission approval. Direct AI builds may instead call the selected provider API.
+
+## Architecture overview
+
+This diagram shows how the extension layers depend on each other:
 
 ```text
 WXT entrypoints
-  background / popup / dashboard / content scripts / offscreen
+  background, popup, dashboard, content scripts, offscreen, chatgpt-bridge
         |
 src/app
-  composition roots and UI bootstraps
+  composition roots, IPC message bus, runtime handlers, UI controllers
         |
 src/features
-  monitoring, realtime, notifications, downloads, proposals, backup, settings
+  monitoring, realtime, notifications, offscreen, downloads, proposals, backup, settings
         |
 src/entities
-  domain models, defaults, provider contracts, validators
+  domain models, defaults, URL validators, SignalR defaults, AI provider adapters
         |
 src/platforms
-  Mostaql, Khamsat, Nafezly adapters, parsers, selectors, content UI
+  Mostaql, Khamsat, and Nafezly adapters, parsers, selectors, bid tracker, content UI
         |
 src/shared
-  browser storage wrappers, storage modules, DOM helpers, parsing helpers, network utilities
+  browser helpers, storage modules, DOM sanitization, i18n, challenge detection, Arabic parsers
 ```
 
-Chrome uses an offscreen document for audio, DOM parsing, and Blob URL work. Firefox uses the same task contract through local background handlers because the Firefox build omits the Chrome-only offscreen entrypoint.
+Chrome uses an offscreen document for audio synthesis, `DOMParser` HTML parsing, and ZIP Blob URL creation. Firefox omits the `offscreen` entrypoint and runs the same task contract in the background script.
 
-## Repository Layout
+## Repository layout
+
+These top-level folders hold the project files:
 
 ```text
-entrypoints/
-  background.ts
-  chatgpt-bridge.ts
-  dashboard/
-  khamsat.content/
-  mostaql.content/
-  nafezly.content/
-  offscreen/
-  popup/
-
+entrypoints/    WXT entrypoints (background, chatgpt-bridge, dashboard, popup, offscreen, content scripts)
 src/
-  app/
-  entities/
-  features/
-  platforms/
-  shared/
-
+  app/          Composition roots, IPC message bus, and UI controllers
+  entities/     Domain models, defaults, validators, and AI provider adapters
+  features/     Monitoring, SignalR, notifications, offscreen, downloads, proposals, backup, settings
+  platforms/    Mostaql, Khamsat, and Nafezly adapters, parsers, and content UI
+  shared/       Browser permissions, storage modules, safe HTML, i18n, network, and Arabic parsing
 public/
-  icons/
-
-docs/
-  reference/
-
-tests/
-server/
+  icons/        16 px, 48 px, and 128 px extension icons
+  platforms/    Platform logos used in notifications and UI
+design/         Icon source assets
+scripts/        Release ZIP, checksum, evidence, and changelog note scripts
+docs/           Architecture docs, guides, store-review notes, and source reference docs
+tests/          Unit, integration, fixture, and E2E tests
+server/         Optional ASP.NET Core SignalR backend and xUnit v3 tests
+.github/        Community files, issue forms, PR template, security policy, and CI workflows
 ```
 
-Generated or local-only folders:
+Generated or local folders are `.wxt/`, `dist/`, `.output/`, `.test-dist/`, `coverage/`, `test-results/`, `playwright-report/`, and `node_modules/`.
 
-- `.wxt/` is generated by `wxt prepare`.
-- `dist/` is generated by WXT builds.
-- `.test-dist/` is generated by `npm test`.
-- `node_modules/` is installed by npm.
+## Key files
 
-## Key Files
+This table lists the main configuration and runtime files:
 
-| File                                                                                                   | Purpose                                                                                                                     |
-| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| [`package.json`](package.json)                                                                         | Scripts, dependency list, Node engine, and WXT/web-ext tooling.                                                             |
-| [`global.json`](global.json)                                                                           | Backend .NET SDK pin: `10.0.300` with `latestFeature` roll-forward.                                                         |
-| [`wxt.config.ts`](wxt.config.ts)                                                                       | WXT config, generated manifest fields, browser-specific permissions, host permissions, and SignalR build plugin workaround. |
-| [`entrypoints/background.ts`](entrypoints/background.ts)                                               | MV3 background entrypoint and lifecycle registration.                                                                       |
-| [`src/app/background/create-background-services.ts`](src/app/background/create-background-services.ts) | Background composition root.                                                                                                |
-| [`src/app/background/background-messages.ts`](src/app/background/background-messages.ts)               | Runtime message request/response contract and validators.                                                                   |
-| [`entrypoints/chatgpt-bridge.ts`](entrypoints/chatgpt-bridge.ts)                                       | Unlisted ChatGPT bridge script injected by the background runtime after optional host permission approval.                  |
-| [`src/features/offscreen/manager.ts`](src/features/offscreen/manager.ts)                               | Chrome offscreen and Firefox local-task abstraction.                                                                        |
-| [`src/platforms/registry.ts`](src/platforms/registry.ts)                                               | Registered extension platform modules and SignalR support metadata.                                                         |
-| [`src/shared/storage/extension-storage.ts`](src/shared/storage/extension-storage.ts)                   | Storage facade over settings, jobs, prompts, tracking, runtime, notifications, and download cleanup.                        |
-| [`server/Directory.Build.props`](server/Directory.Build.props)                                         | Backend analyzer, warnings-as-errors, deterministic build, and CI locked-restore policy.                                    |
-| [`server/Directory.Packages.props`](server/Directory.Packages.props)                                   | Central package versions for backend app and test projects.                                                                 |
-| [`.github/workflows/server-dotnet.yml`](.github/workflows/server-dotnet.yml)                           | Server restore/build/test/publish smoke workflow.                                                                           |
-| [`PRIVACY.md`](PRIVACY.md)                                                                             | Privacy disclosure based on the current codebase.                                                                           |
+| File                                                                                                 | Purpose                                                                                            |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [package.json](package.json)                                                                         | Scripts, dependencies, Node.js engine constraint, and version `1.3.1`.                             |
+| [global.json](global.json)                                                                           | .NET SDK pin (`10.0.404` with `latestFeature` roll-forward) and Microsoft Testing Platform config. |
+| [wxt.config.ts](wxt.config.ts)                                                                       | Manifest generation, browser permissions, host permissions, ZIP naming, and SignalR Vite plugin.   |
+| [eslint.config.mjs](eslint.config.mjs)                                                               | Type-aware ESLint rules, unsafe DOM syntax bans, and `src/entities/` import boundary checks.       |
+| [entrypoints/background.ts](entrypoints/background.ts)                                               | MV3 background entrypoint and listener registration.                                               |
+| [src/app/background/create-background-services.ts](src/app/background/create-background-services.ts) | Background service composition root.                                                               |
+| [src/app/background/background-message-bus.ts](src/app/background/background-message-bus.ts)         | Sender authorization, payload validation, and message dispatch.                                    |
+| [src/app/background/background-messages.ts](src/app/background/background-messages.ts)               | Runtime message contracts and validators.                                                          |
+| [entrypoints/chatgpt-bridge.ts](entrypoints/chatgpt-bridge.ts)                                       | Unlisted ChatGPT bridge script injected on demand after permission approval.                       |
+| [src/features/offscreen/manager.ts](src/features/offscreen/manager.ts)                               | Shared contract for Chrome offscreen tasks and Firefox local background tasks.                     |
+| [src/platforms/registry.ts](src/platforms/registry.ts)                                               | Registered platform modules and SignalR support flags.                                             |
+| [src/shared/i18n/index.ts](src/shared/i18n/index.ts)                                                 | Language state, `t()` lookup with prototype guards, date formatting, and storage sync.             |
+| [src/shared/dom/safe-html.ts](src/shared/dom/safe-html.ts)                                           | HTML sanitization helpers used by platform parsers and DOM builders.                               |
+| [src/shared/storage/extension-storage.ts](src/shared/storage/extension-storage.ts)                   | Storage facade over settings, jobs, prompts, tracking, runtime, language, notifications, and more. |
+| [server/Directory.Build.props](server/Directory.Build.props)                                         | Backend analyzers, warnings as errors, deterministic builds, and CI locked restore.                |
+| [server/Directory.Packages.props](server/Directory.Packages.props)                                   | Central NuGet package versions for the backend and its tests.                                      |
+| [.github/workflows/extension-release.yml](.github/workflows/extension-release.yml)                   | Manual release workflow for checks, ZIP packaging, evidence, draft release, and attestations.      |
+| [.github/workflows/server-dotnet.yml](.github/workflows/server-dotnet.yml)                           | Manual backend restore, build, test, and publish smoke workflow.                                   |
+| [PRIVACY.md](PRIVACY.md)                                                                             | Local storage and network disclosure based on the current codebase.                                |
 
-## Getting Started
+## Getting started
 
-Prerequisites:
+Install these tools first:
 
-- Node.js `>=20.19.0`
+- Node.js `20.19.0` or newer
 - npm
-- .NET SDK `10.0.300` for optional backend work under `server/`
+- .NET SDK `10.0.404` if you work on `server/`
 
 Install dependencies from the committed lockfile:
 
@@ -199,272 +208,268 @@ Install dependencies from the committed lockfile:
 npm ci
 ```
 
-`npm ci` runs `wxt prepare` through the `postinstall` script. Use `npm install` only when intentionally changing dependencies.
+`npm ci` triggers `wxt prepare` through `postinstall`. Use `npm install` only when adding or updating packages.
 
-## Development Commands
+## Development commands
 
-| Command                    | Purpose                                                      |
-| -------------------------- | ------------------------------------------------------------ |
-| `npm run dev:chrome`       | Start WXT dev mode for Chrome MV3.                           |
-| `npm run dev:firefox`      | Start WXT dev mode for Firefox MV3.                          |
-| `npm run typecheck`        | Run TypeScript with `--noEmit`.                              |
-| `npm run lint`             | Run TypeScript unused checks through `lint:ts`, then ESLint. |
-| `npm run lint:fix`         | Run ESLint with auto-fixes.                                  |
-| `npm test`                 | Typecheck and run Vitest unit and integration tests.         |
-| `npm run test:unit`        | Run the source-mirrored unit test slice.                     |
-| `npm run test:integration` | Run background, feature, entrypoint, and policy tests.       |
-| `npm run test:e2e:chrome`  | Run Playwright Chromium extension smoke tests.               |
-| `npm run test:coverage`    | Run Vitest with V8 coverage reporting.                       |
-| `npm run format`           | Format the repository with Prettier.                         |
-| `npm run format:check`     | Check formatting with Prettier.                              |
+Run these scripts from the repository root:
 
-## Build Commands
+| Command                    | Purpose                                                                          |
+| -------------------------- | -------------------------------------------------------------------------------- |
+| `npm run dev:chrome`       | Start WXT development mode for Chrome MV3.                                       |
+| `npm run dev:firefox`      | Start WXT development mode for Firefox MV3.                                      |
+| `npm run typecheck`        | Run TypeScript with `--noEmit`.                                                  |
+| `npm run lint`             | Run `lint:ts` unused checks and type-aware ESLint.                               |
+| `npm run lint:fix`         | Run ESLint with auto-fixes.                                                      |
+| `npm test`                 | Run test typecheck, Vitest unit tests, and Vitest integration tests.             |
+| `npm run test:unit`        | Run Vitest tests under `tests/src/entities`, `shared`, and `platforms`.          |
+| `npm run test:integration` | Run Vitest tests under `tests/src/app`, `tests/src/features`, and `entrypoints`. |
+| `npm run test:e2e:chrome`  | Run Playwright Chromium extension smoke, workflow, and screenshot tests.         |
+| `npm run test:e2e:firefox` | Build Firefox, lint with `web-ext`, run Firefox Vitest and Playwright tests.     |
+| `npm run test:coverage`    | Run Vitest with V8 coverage output under `coverage/vitest/`.                     |
+| `npm run format`           | Format the repository with Prettier.                                             |
+| `npm run format:check`     | Check repository formatting with Prettier.                                       |
+
+## Build commands
+
+Run these scripts to build and package the extension:
 
 | Command                 | Purpose                                           |
 | ----------------------- | ------------------------------------------------- |
-| `npm run build`         | Build Chrome and Firefox MV3 outputs.             |
+| `npm run build`         | Build Chrome MV3 and Firefox MV3 outputs.         |
 | `npm run build:chrome`  | Build `dist/chrome-mv3`.                          |
 | `npm run build:firefox` | Build `dist/firefox-mv3`.                         |
-| `npm run zip:chrome`    | Ask WXT to package the Chrome MV3 build.          |
-| `npm run zip:firefox`   | Ask WXT to package the Firefox MV3 build.         |
+| `npm run zip:chrome`    | Package the Chrome MV3 build with WXT.            |
+| `npm run zip:firefox`   | Package the Firefox MV3 build and source archive. |
 | `npm run lint:firefox`  | Run `web-ext lint --source-dir dist/firefox-mv3`. |
 
-Run `npm run build` before Firefox linting because `lint:firefox` reads the generated Firefox output directory.
+Run `npm run build:firefox` before `npm run lint:firefox` because `web-ext lint` reads `dist/firefox-mv3`.
 
-## GitHub Release Flow
+## GitHub release flow
 
-Extension releases are manual GitHub draft releases. Chrome Web Store upload, Firefox AMO signing, and automated browser-store submission are intentionally out of scope.
+Releases are manual GitHub draft releases. Chrome Web Store upload, Firefox AMO signing, and automated store publishing are out of scope.
 
-The version source of truth is `package.json`. Update it in a normal PR before dispatching the release workflow.
+`package.json` holds the canonical version. Update it in a regular pull request before dispatching the release workflow.
 
-Local release commands:
+These scripts support local release preparation:
 
-| Command                                                   | Purpose                                                                 |
-| --------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `npm run release:check`                                   | Format check, lint, tests, build, Firefox lint, and Chrome/Firefox E2E. |
-| `npm run release:zip`                                     | Build and package Chrome/Firefox MV3 ZIPs under `.output/`.             |
-| `npm run release:evidence`                                | Write `.output/SHA256SUMS.txt` and `.output/release-evidence.json`.     |
-| `npm run release:notes -- 1.0.0 .output/release-notes.md` | Extract the matching changelog section for GitHub Release notes.        |
+| Command                                                   | Purpose                                                                          |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `npm run release:check`                                   | Run format check, lint, tests, build, Firefox lint, Chrome E2E, and Firefox E2E. |
+| `npm run release:zip`                                     | Build and move Chrome MV3, Firefox MV3, and Firefox source ZIPs into `.output/`. |
+| `npm run release:evidence`                                | Write `.output/SHA256SUMS.txt` and `.output/release-evidence.json`.              |
+| `npm run release:notes -- 1.3.1 .output/release-notes.md` | Extract the matching `CHANGELOG.md` section into `.output/release-notes.md`.     |
 
-The manual workflow is [`.github/workflows/extension-release.yml`](.github/workflows/extension-release.yml). Dispatch it first with `create_release=false` to validate packaging, then with `create_release=true` to create the draft release for human approval. Optional GitHub artifact attestations can be enabled with `generate_attestations=true`.
+The manual workflow [.github/workflows/extension-release.yml](.github/workflows/extension-release.yml) runs on Node.js `24`. Dispatch it with `create_release=false` to verify packaging, then with `create_release=true` to create a draft release. Set `generate_attestations=true` to attach artifact attestations.
 
-Expected `v1.0.0` release assets:
+A `v1.3.1` release produces these files in `.output/`:
 
-- `rasid-v1.0.0-chrome-mv3.zip`
-- `rasid-v1.0.0-firefox-mv3.zip`
-- `rasid-v1.0.0-firefox-sources.zip`
+- `rasid-v1.3.1-chrome-mv3.zip`
+- `rasid-v1.3.1-firefox-mv3.zip`
+- `rasid-v1.3.1-firefox-sources.zip`
 - `SHA256SUMS.txt`
 - `release-evidence.json`
 
-## Loading In Chrome
+## Loading in Chrome
 
-1. Run:
+Follow these steps to load the unpacked Chrome build:
+
+1. Build the Chrome package:
 
     ```bash
     npm run build:chrome
     ```
 
 2. Open `chrome://extensions/`.
-3. Enable Developer mode.
-4. Select `Load unpacked`.
+3. Turn on **Developer mode**.
+4. Select **Load unpacked**.
 5. Choose `dist/chrome-mv3`.
 
-## Loading In Firefox
+## Loading in Firefox
 
-1. Run:
+Follow these steps to load the temporary Firefox add-on:
+
+1. Build the Firefox package:
 
     ```bash
     npm run build:firefox
     ```
 
 2. Open `about:debugging#/runtime/this-firefox`.
-3. Select `Load Temporary Add-on...`.
+3. Select **Load Temporary Add-on**.
 4. Choose `dist/firefox-mv3/manifest.json`.
 
-## Configuration Overview
+## Configuration overview
 
-User-facing configuration is stored through browser storage and managed from the dashboard.
+Rasid stores settings in `browser.storage.local` and exposes them in the dashboard:
 
-| Setting area      | Current behavior                                                                                                                                             |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Global monitoring | `systemEnabled` controls whether monitoring runs.                                                                                                            |
-| Platforms         | Only `mostaql`, `khamsat`, and `nafezly` are supported monitoring toggles.                                                                                   |
-| Notification mode | `auto`, `signalr`, or `polling`; current transport resolution treats enabled supported SignalR platforms as SignalR-capable unless polling mode is selected. |
-| Polling interval  | Clamped from 1 to 30 minutes.                                                                                                                                |
-| SignalR backend   | Store build resolves to `https://rasid.runasp.net/jobNotificationHub`. Custom SignalR URLs are not persisted by current settings.                            |
-| Filters           | Minimum budget, minimum hiring rate, include/exclude keywords, maximum duration, minimum client age, and quiet hours.                                        |
-| AI                | Bridge mode and ChatGPT URL in normal builds; direct provider/model/session API key/system prompt only in unsafe side builds.                                |
-| Prompts           | Reusable prompt templates plus one quick proposal template.                                                                                                  |
-| Backup            | Dashboard export/import for non-secret extension state.                                                                                                      |
+| Setting area      | Current behavior                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Global monitoring | `systemEnabled` turns monitoring on or off.                                                                                          |
+| Platforms         | `monitoredPlatforms` toggles `mostaql`, `khamsat`, and `nafezly`.                                                                    |
+| Language          | `language` switches the extension between Arabic (`ar`) and English (`en`), with live RTL and LTR updates.                           |
+| Notification mode | `auto`, `signalr`, or `polling`. Enabled SignalR platforms use SignalR unless you pick `polling`.                                    |
+| Polling interval  | Clamped between 1 and 30 minutes. Default is 1 minute.                                                                               |
+| SignalR backend   | Fixed to `https://rasid.runasp.net/jobNotificationHub`. Settings do not persist custom SignalR URLs.                                 |
+| Filters           | Minimum budget, minimum hiring rate, include and exclude keywords, maximum duration, minimum client age, and quiet hours.            |
+| AI                | Standard builds use `bridge` mode and a ChatGPT URL. Direct provider controls appear only when `WXT_ENABLE_UNSAFE_DIRECT_AI=true`.   |
+| Prompts           | Reusable prompt templates and one quick proposal template.                                                                           |
+| Backup            | Dashboard export and import for settings, language, monitoring data, tracked projects, prompts, and autofill drafts without secrets. |
 
-## AI Proposal Modes
+## AI proposal modes
 
-| Mode     | Network behavior                                                                                                                                                                              | Storage behavior                                                                                     | User action                                        |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `bridge` | No direct provider API call. Requests ChatGPT host permission when needed, opens or focuses the normalized ChatGPT URL, and injects the bridge script with `browser.scripting.executeScript`. | Stores a short-lived one-shot `pendingChatGptPrompt` in `browser.storage.local`.                     | User reviews and submits in ChatGPT manually.      |
-| `direct` | Unsafe side builds only: sends prompt to OpenAI, Gemini, or Claude endpoint after provider host permission is granted.                                                                        | API key is kept in `browser.storage.session` under `aiApiKeySecret` and not persisted in `settings`. | User reviews generated text before using autofill. |
+This table compares the two proposal generation modes:
 
-Direct provider defaults are `maxOutputTokens: 900` and `temperature: 0.4` in [`src/features/proposals/generate-direct-proposal.ts`](src/features/proposals/generate-direct-proposal.ts).
+| Mode     | Network behavior                                                                                                                       | Storage behavior                                                                    | User action                                       |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `bridge` | Requests optional ChatGPT host permission if needed, opens or focuses the ChatGPT URL, and injects `/chatgpt-bridge.js`.               | Saves a short-lived `pendingChatGptPrompt` record in `browser.storage.local`.       | Review and submit the prompt manually in ChatGPT. |
+| `direct` | Available only when built with `WXT_ENABLE_UNSAFE_DIRECT_AI=true`. Calls OpenAI, Gemini, or Claude after provider permission approval. | Stores `aiApiKeySecret` in `browser.storage.session` and clears it from `settings`. | Review the generated text before using autofill.  |
 
-Normal builds force `aiExecutionMode` back to `bridge`. The dashboard renders direct-provider controls only when `WXT_ENABLE_UNSAFE_DIRECT_AI=true` is present at build time.
+Direct provider calls use `maxOutputTokens: 900`, `temperature: 0.4`, and a 45-second timeout that stays active while reading the response body. Standard builds force `aiExecutionMode` to `'bridge'`.
 
-## ChatGPT Bridge Behavior
+## ChatGPT bridge behavior
 
-The bridge is [`entrypoints/chatgpt-bridge.ts`](entrypoints/chatgpt-bridge.ts), an unlisted WXT script. It is not a static generated manifest content script.
+`entrypoints/chatgpt-bridge.ts` is an unlisted WXT script packaged as `/chatgpt-bridge.js`. It is not listed as a static manifest content script.
 
-The background bridge flow can target:
+The bridge allows two hosts:
 
 - `https://chatgpt.com/*`
 - `https://chat.openai.com/*`
 
-Bridge flow:
+The bridge runs through these steps:
 
-1. Render prompt variables locally with untrusted platform fields delimited.
-2. Store a pending bridge prompt with ID, target host, creation time, expiry time, and max text length.
-3. Send `openChatBridgePrompt` to the background.
-4. Request the relevant optional ChatGPT host permission when it is not already granted.
-5. Focus an existing ChatGPT tab or create a new one.
-6. Inject `/chatgpt-bridge.js` with `browser.scripting.executeScript`.
-7. The bridge script finds the ChatGPT input, writes the prompt, dispatches input events, and clears the matching prompt after successful injection or terminal input lookup failure.
+1. Renders prompt variables locally with untrusted platform fields wrapped in delimiters.
+2. Stores a `pendingChatGptPrompt` record with ID, target host, creation time, 5-minute expiry, and a 20,000-character limit.
+3. Sends `openChatBridgePrompt` to the background worker.
+4. Requests optional host permission for the ChatGPT host if it is not yet granted.
+5. Focuses an existing ChatGPT tab or opens a new one and tracks tab navigation up to 30 seconds.
+6. Injects `/chatgpt-bridge.js` using `browser.scripting.executeScript`.
+7. Finds the ChatGPT input element, writes the prompt, dispatches input events, and clears the matching prompt record.
 
-The current code does not click the ChatGPT send button.
+The bridge never clicks the ChatGPT send button. Opening the bridge can fail with `permission-denied`, `unsupported`, `tab-open-failed`, or `injection-failed`.
 
-Bridge opening can fail with `permission-denied`, `unsupported`, `tab-open-failed`, or `injection-failed`.
-
-## SignalR And Polling
+## SignalR and polling
 
 The default backend URL is `https://rasid.runasp.net/jobNotificationHub`.
 
-SignalR behavior:
+`src/features/realtime/signalr-manager.ts` configures `@microsoft/signalr` with WebSockets, Server-Sent Events, and Long Polling. It handles two hub events:
 
-- Implemented in [`src/features/realtime/signalr-manager.ts`](src/features/realtime/signalr-manager.ts).
-- Uses `@microsoft/signalr`.
-- Configures WebSockets, Server-Sent Events, and Long Polling transports.
-- Listens for the `NewJobsDetected` event.
-- Listens for `AdminMessageReceived`, stores each valid message in `adminMessages`, shows an admin notification, and lets the popup render unread messages.
-- Normalizes inbound jobs before storage and notification processing.
-- Uses alarms for health checks, lease rotation, reconnects, and polling fallback because MV3 workers are suspendable.
+- `NewJobsDetected` sends normalized job batches through the same publisher as polling.
+- `AdminMessageReceived` saves valid messages in `adminMessages`, shows a desktop notification, and updates the popup banner.
 
-Polling fallback behavior:
+Alarms drive health checks (every 1 minute), 4.5-minute lease rotation, reconnects with backoff capped at 15 minutes, and polling fallback.
 
-- Implemented in [`src/features/monitoring/run-polling-cycle.ts`](src/features/monitoring/run-polling-cycle.ts).
-- Fetches platform feed HTML with `GET`, `credentials: "omit"`, `cache: "no-store"`, and `referrerPolicy: "no-referrer"`.
-- Uses a 15-second timeout for monitoring HTML fetches.
-- Detects known challenge-page markers before parsing.
-- Hydrates new jobs with detail-page fetches where possible; Khamsat unseen requests are filtered as stale when the hydrated publish date is outside the 48-hour freshness window.
-- Applies configured filters before notification.
+`src/features/monitoring/run-polling-cycle.ts` runs polling fallback:
+
+- Fetches feed HTML with `GET`, `credentials: 'omit'`, `cache: 'no-store'`, `referrerPolicy: 'no-referrer'`, and a 15-second timeout.
+- Detects anti-bot challenge pages (including HTTP 202 responses and body markers) before parsing.
+- Filters candidate jobs before ingestion and limits synchronous manual-scan hydration to 4 jobs per platform.
+- Enforces per-platform hydration delays: 3,000 ms for Mostaql, 2,000 ms for Khamsat, and 1,000 ms for Nafezly.
+- Marks unseen Khamsat requests older than 48 hours as seen without sending notifications.
 - Updates runtime monitoring timestamps and per-platform error summaries.
 
-## Content Scripts
+## Content scripts
 
-| Entrypoint                                                                     | Match patterns          | Runtime role                                                                                                  |
-| ------------------------------------------------------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------- |
-| [`entrypoints/mostaql.content/index.ts`](entrypoints/mostaql.content/index.ts) | `https://mostaql.com/*` | Project tracking, proposal generation, autofill, dashboard/home stats, profile tools, message/project export. |
-| [`entrypoints/khamsat.content/index.ts`](entrypoints/khamsat.content/index.ts) | `https://khamsat.com/*` | Request panel, proposal generation, tracking, autofill.                                                       |
-| [`entrypoints/nafezly.content/index.ts`](entrypoints/nafezly.content/index.ts) | `https://nafezly.com/*` | Project panel, proposal generation, tracking, autofill.                                                       |
+This table lists the static content scripts registered by WXT:
 
-Content scripts receive narrowed repositories from [`src/app/repositories/browser-repositories.ts`](src/app/repositories/browser-repositories.ts), not the full backup/settings repository surface.
+| Entrypoint                                                                   | Match pattern           | Role                                                                                                           |
+| ---------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------- |
+| [entrypoints/mostaql.content/index.ts](entrypoints/mostaql.content/index.ts) | `https://mostaql.com/*` | Project tracking, proposal drafting, autofill, theme-aware widgets, homepage stats, profile tools, ZIP export. |
+| [entrypoints/khamsat.content/index.ts](entrypoints/khamsat.content/index.ts) | `https://khamsat.com/*` | Request panel, proposal drafting, project tracking, and autofill.                                              |
+| [entrypoints/nafezly.content/index.ts](entrypoints/nafezly.content/index.ts) | `https://nafezly.com/*` | Project panel, proposal drafting, project tracking, and autofill.                                              |
 
-The ChatGPT bridge is not registered as a static manifest content script. It is packaged as `/chatgpt-bridge.js` and injected on demand by the background runtime.
+Content scripts receive narrowed repositories from `src/app/repositories/browser-repositories.ts` instead of full settings or backup access.
 
-## Offscreen And Local Tasks
+## Offscreen and local tasks
 
-Chrome MV3 uses [`entrypoints/offscreen/index.html`](entrypoints/offscreen/index.html) and [`src/app/offscreen/bootstrap-offscreen.ts`](src/app/offscreen/bootstrap-offscreen.ts) for:
+Chrome MV3 uses `entrypoints/offscreen/index.html` and `src/app/offscreen/bootstrap-offscreen.ts` for three tasks:
 
-- generated notification audio
-- `DOMParser` marketplace HTML parsing
-- ZIP Blob URL creation and revocation
+- generating notification chime audio
+- parsing marketplace HTML with `DOMParser`
+- creating and revoking ZIP Blob URLs
 
-Firefox uses `createOffscreenManager({ mode: "local" })` and registers equivalent local handlers in the background runtime. The task contract is shared in [`src/features/offscreen/manager.ts`](src/features/offscreen/manager.ts) and [`src/features/offscreen/tasks.ts`](src/features/offscreen/tasks.ts).
+Firefox MV3 omits the `offscreen` entrypoint and runs `createOffscreenManager({ mode: 'local' })` inside the background script. Both browsers share the task contract in `src/features/offscreen/manager.ts` and `src/features/offscreen/tasks.ts`.
 
-## Storage And Privacy
+## Storage and privacy
 
-Persistent extension state is stored in `browser.storage.local`. Direct-mode AI API keys are stored separately in `browser.storage.session` and restricted to trusted extension contexts where the browser supports `storage.session.setAccessLevel`.
+Persistent state lives in `browser.storage.local`. Direct AI API keys live in `browser.storage.session` under `aiApiKeySecret`.
 
-Persistent snapshot keys:
+Persistent snapshot keys in `SNAPSHOT_KEYS` are `settings`, `seenJobs`, `recentJobs`, `stats`, `trackedProjects`, `prompts`, `proposalTemplate`, `notificationsEnabled`, and `runtime`.
 
-- `settings`
-- `seenJobs`
-- `recentJobs`
-- `stats`
-- `trackedProjects`
-- `prompts`
-- `proposalTemplate`
-- `notificationsEnabled`
-- `runtime`
+Auxiliary keys in `browser.storage.local` are `language`, `pendingChatGptPrompt`, `mostaql_pending_autofill`, `khamsat_pending_autofill`, `nafezly_pending_autofill`, `notification:<notificationId>`, `download-cleanup:<downloadId>`, and `adminMessages`.
 
-Auxiliary state includes short-lived pending bridge prompts, queued platform autofill drafts, notification click payloads, pending download-cleanup records, and backend admin messages.
+`adminMessages` keeps up to 20 deduplicated messages with the newest message first. Dismissing messages in the popup marks them read.
 
-`adminMessages` is stored in `browser.storage.local` outside the backup snapshot. The newest message is kept first, duplicate IDs are deduplicated, only the latest 20 are retained, and popup dismissal marks messages as read.
-
-See [`PRIVACY.md`](PRIVACY.md) and [`docs/17-privacy-and-security-model.md`](docs/17-privacy-and-security-model.md) for the detailed privacy model.
+Read [PRIVACY.md](PRIVACY.md) and [docs/17-privacy-and-security-model.md](docs/17-privacy-and-security-model.md) for full details.
 
 ## Permissions
 
-Permissions are generated from [`wxt.config.ts`](wxt.config.ts).
+`wxt.config.ts` generates all manifest permissions.
 
-| Permission      | Chrome | Firefox | Reason                                                                             |
-| --------------- | ------ | ------- | ---------------------------------------------------------------------------------- |
-| `alarms`        | Yes    | Yes     | Polling, SignalR health, lease, and reconnect scheduling.                          |
-| `downloads`     | Yes    | Yes     | Saving generated ZIP exports.                                                      |
-| `notifications` | Yes    | Yes     | Browser job and test notifications.                                                |
-| `scripting`     | Yes    | Yes     | On-demand ChatGPT bridge script injection after optional host permission approval. |
-| `storage`       | Yes    | Yes     | Settings, jobs, prompts, tracking, runtime, bridge prompts, and cleanup state.     |
-| `offscreen`     | Yes    | No      | Chrome-only audio, DOM parsing, and Blob URL tasks.                                |
+| Permission      | Chrome | Firefox | Reason                                                                            |
+| --------------- | ------ | ------- | --------------------------------------------------------------------------------- |
+| `alarms`        | Yes    | Yes     | Polling, SignalR health checks, lease rotation, and reconnect scheduling.         |
+| `downloads`     | Yes    | Yes     | Saving generated ZIP archives.                                                    |
+| `notifications` | Yes    | Yes     | Desktop job, admin, and test notifications.                                       |
+| `scripting`     | Yes    | Yes     | On-demand `/chatgpt-bridge.js` injection after optional host permission approval. |
+| `storage`       | Yes    | Yes     | Settings, jobs, language, prompts, tracking, runtime, and temporary state.        |
+| `offscreen`     | Yes    | No      | Chrome audio synthesis, `DOMParser` parsing, and ZIP Blob URL creation.           |
 
 Required host permissions:
 
-| Host                         | Reason                                                                                 |
-| ---------------------------- | -------------------------------------------------------------------------------------- |
-| `https://mostaql.com/*`      | Mostaql monitoring, content tools, project extraction, autofill, and export downloads. |
-| `https://khamsat.com/*`      | Khamsat monitoring, parser, content panel, and autofill.                               |
-| `https://nafezly.com/*`      | Nafezly monitoring, parser, content panel, and autofill.                               |
-| `https://rasid.runasp.net/*` | Default SignalR backend.                                                               |
-| `http://localhost/*`         | Local extension/backend development.                                                   |
+| Host                         | Reason                                                                             |
+| ---------------------------- | ---------------------------------------------------------------------------------- |
+| `https://mostaql.com/*`      | Mostaql monitoring, content panels, project extraction, autofill, and ZIP exports. |
+| `https://khamsat.com/*`      | Khamsat monitoring, content panel, and autofill.                                   |
+| `https://nafezly.com/*`      | Nafezly monitoring, content panel, and autofill.                                   |
+| `https://rasid.runasp.net/*` | Default SignalR backend.                                                           |
+| `http://localhost/*`         | Local extension and backend development.                                           |
 
-Optional host permissions:
+Optional host permissions (also emitted in `optional_permissions` on Firefox MV3):
 
 | Host                                          | Reason                                                                      |
 | --------------------------------------------- | --------------------------------------------------------------------------- |
 | `https://chatgpt.com/*`                       | On-demand ChatGPT bridge injection after user approval.                     |
 | `https://chat.openai.com/*`                   | On-demand bridge injection for the legacy ChatGPT host after user approval. |
-| `https://api.openai.com/*`                    | Unsafe side builds only: direct OpenAI proposal generation.                 |
-| `https://generativelanguage.googleapis.com/*` | Unsafe side builds only: direct Gemini proposal generation.                 |
-| `https://api.anthropic.com/*`                 | Unsafe side builds only: direct Claude proposal generation.                 |
+| `https://api.openai.com/*`                    | Direct AI builds only: OpenAI proposal generation.                          |
+| `https://generativelanguage.googleapis.com/*` | Direct AI builds only: Gemini proposal generation.                          |
+| `https://api.anthropic.com/*`                 | Direct AI builds only: Claude proposal generation.                          |
 
-Provider optional hosts are emitted only when `WXT_ENABLE_UNSAFE_DIRECT_AI=true`; ChatGPT optional hosts are emitted for bridge mode in normal builds.
+## Security notes
 
-## Security Notes
+These controls protect runtime boundaries:
 
-- Runtime background messages validate known actions, payload shape, sender origin, and response shape.
-- Offscreen messages use a dedicated channel, request IDs, task-specific payload guards, response guards, and same-extension sender checks.
-- Proposal payloads enforce URL host allowlists and field-size limits before prompt rendering/provider calls.
-- Prompt variables are wrapped as untrusted fields before AI use.
-- Gemini API keys are sent in `x-goog-api-key`, not in the query string.
-- Notification click URLs and ZIP remote attachment URLs are normalized to supported HTTPS platform hosts.
-- Mostaql ZIP export caps entry count, per-file bytes, total bytes, and remote fetch time; remote ZIP fetches use a 15-second timeout.
-- The extension stores direct-mode API keys in session storage, but it does not encrypt the value before writing to browser storage.
+- `src/app/background/background-message-bus.ts` checks sender identity and restricts content script senders to `generateProposal`, `openChatBridgePrompt`, and `downloadZip`.
+- Offscreen RPC uses a dedicated channel, request IDs, payload guards, response guards, and same-extension sender checks.
+- `src/shared/storage/extension-storage.ts` serializes monitoring writes through `ingestQueue`, and `src/shared/storage/modules/runtime-storage.ts` serializes runtime updates through `writeQueue`.
+- `src/shared/dom/safe-html.ts` sanitizes HTML parsing, and ESLint blocks `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `eval`, and `Function`.
+- `src/shared/i18n/index.ts` guards dictionary and interpolation lookups with `Object.hasOwn`.
+- Prompt rendering wraps untrusted marketplace fields in delimiters before sending text to ChatGPT or an AI provider.
+- Gemini sends its API key in the `x-goog-api-key` header instead of the URL query string.
+- Notification click URLs and remote ZIP attachment URLs accept only HTTPS URLs on `mostaql.com`, `khamsat.com`, `nafezly.com`, and their subdomains.
+- ZIP exports cap entry count at 80, per-file size at 10 MiB, total entry bytes at 50 MiB, and remote fetch timeout at 15 seconds. Redirects to disallowed hosts fail.
+- Filename sanitization strips leading and trailing dots and replaces Windows reserved names with `rasid-export.zip`.
+- Direct-mode API keys live in `browser.storage.session` without extra encryption.
 
-## Backup Import And Export
+## Backup import and export
 
-Dashboard backup export:
+Dashboard backup export produces `rasid_backup_<YYYY-MM-DD>.json`:
 
-- includes `schemaVersion: 1` and `exportedAt`
-- exports normalized persistent settings and non-secret proposal-state keys
-- downloads as `rasid_backup_<YYYY-MM-DD>.json`
-- omits `settings.aiApiKey`, `aiApiKeySecret`, `pendingChatGptPrompt`, and `adminMessages`
+- Includes `schemaVersion: 1` and `exportedAt`.
+- Exports normalized `SNAPSHOT_KEYS`, `language`, and valid platform autofill drafts.
+- Omits `settings.aiApiKey`, `aiApiKeySecret`, `pendingChatGptPrompt`, and `adminMessages`.
 
-Dashboard backup import:
+Dashboard backup import performs these steps:
 
-- rejects non-object or unsupported-version payloads
-- normalizes imported state through storage normalizers
-- clears stale bridge prompts
-- clears the current session AI API key
-- requires dashboard confirmation before applying
+- Rejects non-object payloads, unsupported `schemaVersion` values, and payloads with no recognized backup keys.
+- Normalizes imported values and ignores `runtime` from the backup file.
+- Preserves `language` and valid platform autofill drafts.
+- Removes `pendingChatGptPrompt` and clears `aiApiKeySecret` from session storage.
+- Requires confirmation in the dashboard before writing changes.
 
-## Testing And Validation
+## Testing and validation
 
-Primary release checks:
+Run the full extension and backend checks:
 
 ```bash
 npm run release:check
@@ -473,81 +478,79 @@ dotnet build server/src/Rasid.Server.sln -c Release --no-restore
 dotnet test server/src/Rasid.Server.sln -c Release --no-build
 ```
 
-Run `dotnet publish server/src/Rasid.Server.csproj -c Release --no-restore -o /tmp/rasid-server-publish` as a publish smoke check for backend release changes.
+For backend release changes, also run the publish smoke check:
 
-Targeted consistency checks should verify unsupported-platform references, deleted legacy-doc references, and unresolved editorial markers across README/docs/source. The required scans are listed in the documentation validation task for this release.
+```bash
+dotnet publish server/src/Rasid.Server.csproj -c Release --no-restore -o /tmp/rasid-server-publish
+```
 
-Current unit tests cover AI chat URL normalization, settings normalization, backup secret handling, manifest policy, bridge injection contracts, admin-message flows, monitoring failures/freshness, and Mostaql bid tracker calculations.
+Automated coverage includes Vitest unit and integration tests for entities, storage, parsing, i18n, AI providers, platform adapters, messaging, monitoring, SignalR, notifications, downloads, popup, and dashboard. Playwright covers Chrome MV3 extension workflows, multilingual dashboard screenshots, and Firefox generated pages. Firefox checks also run `web-ext lint` and a `web-ext run` smoke test. Backend tests use xUnit v3 on Microsoft Testing Platform. Read [tests/README.md](tests/README.md) and [docs/20-testing-strategy.md](docs/20-testing-strategy.md) for details.
 
-The expanded automated suite now covers parser fixtures for Mostaql/Khamsat/Nafezly, storage/message contracts, AI provider payloads, prompt rendering, monitoring/realtime reducers, ZIP export safety, dashboard tab behavior, generated manifests, Chrome Playwright extension E2E, Firefox `web-ext`/Playwright browser smoke coverage, and backend xUnit v3/Microsoft Testing Platform tests with ASP.NET Core test host coverage. See [`tests/README.md`](tests/README.md) and [`docs/20-testing-strategy.md`](docs/20-testing-strategy.md).
+## Release checklist
 
-## Release Checklist
+Complete these steps for a release:
 
-1. Update `package.json` version in a normal PR.
-2. Install with `npm ci`.
+1. Update the version in `package.json` and add a matching `## vX.Y.Z - YYYY-MM-DD` section to `CHANGELOG.md`.
+2. Run `npm ci`.
 3. Run `npm run release:check`.
 4. Run `npm run release:zip`.
 5. Run `npm run release:evidence`.
-6. Run `npm run release:notes -- 1.0.0 .output/release-notes.md`.
-7. Verify `.output/` contains the expected Chrome MV3, Firefox MV3, Firefox source, checksum, evidence, and release-notes files.
-8. Run the backend CI-equivalent sequence when backend behavior or docs are in scope:
-
-    ```bash
-    dotnet restore server/src/Rasid.Server.sln --locked-mode
-    dotnet build server/src/Rasid.Server.sln -c Release --no-restore
-    dotnet test server/src/Rasid.Server.sln -c Release --no-build
-    ```
-
-    For backend release changes, also run `dotnet publish server/src/Rasid.Server.csproj -c Release --no-restore -o /tmp/rasid-server-publish`.
-
-9. Inspect `dist/chrome-mv3/manifest.json` and `dist/firefox-mv3/manifest.json` for permissions, required hosts, optional hosts, and content scripts.
-10. Load `dist/chrome-mv3` in Chrome and smoke test popup, dashboard, notifications, SignalR/polling controls, supported content scripts, and on-demand ChatGPT bridge injection.
-11. Load `dist/firefox-mv3/manifest.json` in Firefox and smoke test the same release-critical flows.
-12. Dispatch `Extension Release` with `create_release=false` to validate CI packaging.
-13. Dispatch it again with `create_release=true` to create a draft GitHub Release.
-14. Keep [`PRIVACY.md`](PRIVACY.md), [`docs/16-store-review-notes.md`](docs/16-store-review-notes.md), and generated manifests synchronized.
+6. Run `npm run release:notes -- <version> .output/release-notes.md`.
+7. Confirm `.output/` contains the three ZIPs, `SHA256SUMS.txt`, `release-evidence.json`, and `release-notes.md`.
+8. Run the backend restore, build, test, and publish smoke commands if `server/` changed.
+9. Inspect `dist/chrome-mv3/manifest.json` and `dist/firefox-mv3/manifest.json` for permissions, hosts, and content scripts.
+10. Load `dist/chrome-mv3` in Chrome and test popup, dashboard, language switching, notifications, monitoring, content scripts, and ChatGPT bridge injection.
+11. Load `dist/firefox-mv3/manifest.json` in Firefox and repeat those checks.
+12. Dispatch `Extension Release` with `create_release=false` to verify CI packaging.
+13. Dispatch `Extension Release` again with `create_release=true` to create the draft GitHub release.
+14. Confirm [PRIVACY.md](PRIVACY.md) and [docs/16-store-review-notes.md](docs/16-store-review-notes.md) match the generated manifests.
 
 ## Troubleshooting
+
+Use this table to diagnose common problems:
 
 | Symptom                                     | Check                                                                                                              |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | WXT types are missing                       | Run `npm ci` or `npm run postinstall` to regenerate `.wxt/`.                                                       |
-| Firefox lint cannot find a source directory | Run `npm run build:firefox` first.                                                                                 |
-| No notifications appear                     | Confirm browser notification permission, `notificationsEnabled`, quiet hours, and supported platform filters.      |
-| Realtime does not connect                   | Check dashboard connection status and remember the packaged extension accepts only the default backend origin.     |
-| Polling finds no jobs                       | Use popup source diagnostics and inspect runtime monitoring errors in dashboard state.                             |
-| Direct AI mode is unavailable               | Confirm the extension was built with `WXT_ENABLE_UNSAFE_DIRECT_AI=true`; normal builds force bridge mode.          |
-| Direct AI mode fails                        | Confirm provider, model, API key, and optional provider host permission are present; provider errors are redacted. |
-| Bridge prompt does not appear               | Confirm ChatGPT host permission was granted, the target is allowed, injection succeeded, and the prompt is fresh.  |
-| Autofill does not apply                     | Confirm the queued draft platform/project ID matches the current page and the target form fields are loaded.       |
+| Firefox lint cannot find `dist/firefox-mv3` | Run `npm run build:firefox` first.                                                                                 |
+| No notifications appear                     | Check browser notification permission, `notificationsEnabled`, quiet hours, and enabled platform filters.          |
+| SignalR does not connect                    | Check dashboard connection status. Packaged builds connect only to `https://rasid.runasp.net/jobNotificationHub`.  |
+| Polling finds no jobs                       | Run popup diagnostics and inspect runtime monitoring errors in the dashboard.                                      |
+| Direct AI mode is missing                   | Rebuild with `WXT_ENABLE_UNSAFE_DIRECT_AI=true`. Standard builds force `bridge` mode.                              |
+| Direct AI mode fails                        | Check provider, model, session API key, and optional provider host permission. Error text is redacted.             |
+| ChatGPT bridge prompt does not appear       | Check ChatGPT host permission, target URL allowlist, injection result, and the 5-minute prompt expiry.             |
+| Autofill does not fill the form             | Check that the queued draft platform and project ID match the open page and that the form fields finished loading. |
 
-More detail is in [`docs/14-troubleshooting.md`](docs/14-troubleshooting.md).
+Read [docs/14-troubleshooting.md](docs/14-troubleshooting.md) for more checks.
 
-## Documentation Index
+## Documentation index
 
-Start with [`docs/README.md`](docs/README.md). Key docs:
+Start at [docs/README.md](docs/README.md). These docs cover the core areas:
 
-- [`docs/01-overview.md`](docs/01-overview.md)
-- [`docs/02-high-level-architecture.md`](docs/02-high-level-architecture.md)
-- [`docs/03-runtime-data-flow.md`](docs/03-runtime-data-flow.md)
-- [`docs/06-storage-and-state.md`](docs/06-storage-and-state.md)
-- [`docs/10-ai-proposals-and-chatgpt-bridge.md`](docs/10-ai-proposals-and-chatgpt-bridge.md)
-- [`docs/12-browser-permissions-and-privacy.md`](docs/12-browser-permissions-and-privacy.md)
-- [`docs/13-build-test-release.md`](docs/13-build-test-release.md)
-- [`docs/reference/folder-structure.md`](docs/reference/folder-structure.md)
-- [`docs/reference/source/entrypoints.md`](docs/reference/source/entrypoints.md)
+- [docs/01-overview.md](docs/01-overview.md)
+- [docs/02-high-level-architecture.md](docs/02-high-level-architecture.md)
+- [docs/03-runtime-data-flow.md](docs/03-runtime-data-flow.md)
+- [docs/06-storage-and-state.md](docs/06-storage-and-state.md)
+- [docs/10-ai-proposals-and-chatgpt-bridge.md](docs/10-ai-proposals-and-chatgpt-bridge.md)
+- [docs/12-browser-permissions-and-privacy.md](docs/12-browser-permissions-and-privacy.md)
+- [docs/13-build-test-release.md](docs/13-build-test-release.md)
+- [docs/reference/folder-structure.md](docs/reference/folder-structure.md)
+- [docs/reference/source/entrypoints.md](docs/reference/source/entrypoints.md)
+- [server/README.md](server/README.md)
+- [tests/README.md](tests/README.md)
 
-## Known Limitations
+## Known limitations
 
-- Direct AI mode is intentionally absent from normal builds. Unsafe side builds necessarily send prompt content and the user-provided API key to the selected provider from the browser extension runtime.
-- ChatGPT bridge mode writes a prompt into the ChatGPT page but does not submit it.
-- Browser-store submission is intentionally outside the documented release flow; release artifacts are GitHub draft-release assets for human approval.
-- Chrome browser E2E is available through Playwright after `npm run build:chrome`; Firefox automation covers generated-manifest checks, `web-ext run` temporary installation, and Playwright Firefox rendering of generated popup/dashboard pages.
-- Full TypeScript-aware ESLint is not configured because no TypeScript ESLint dependency has been added.
-- The optional `server/` tree remains a repository-scope decision and is not part of the documented WebExtension release package.
+Current limitations:
 
-## Contributing And Maintenance
+- Standard builds omit direct AI provider mode. Direct AI builds send prompt content and your API key from the browser to the selected provider.
+- ChatGPT bridge mode writes the prompt into the page but does not submit it.
+- Browser-store submission is outside the release workflow. Releases produce GitHub draft release assets only.
+- Firefox E2E automation tests generated manifests, `web-ext run` loading, and Playwright rendering of popup and dashboard pages. It does not match Chrome extension-context E2E coverage.
+- `server/` is excluded from WebExtension release ZIPs.
 
-Use the current feature-first layout. Keep WXT entrypoints thin, platform-specific selectors/parsers inside `src/platforms/<platform>/`, reusable behavior in `src/features/`, domain contracts in `src/entities/`, and browser/storage helpers in `src/shared/`.
+## Contributing and maintenance
 
-When behavior changes, update the README, [`PRIVACY.md`](PRIVACY.md), and the relevant docs under `docs/`. Permission, platform, AI, storage, or release-surface changes should also update store-review notes and validation evidence.
+Follow the existing module boundaries. Keep WXT entrypoints thin, put platform code in `src/platforms/<platform>/`, put reusable workflows in `src/features/`, put domain contracts in `src/entities/`, and put helpers in `src/shared/`.
+
+When you change behavior, permissions, platforms, AI handling, storage, or release output, update `README.md`, [PRIVACY.md](PRIVACY.md), [docs/16-store-review-notes.md](docs/16-store-review-notes.md), and the affected files under `docs/`.

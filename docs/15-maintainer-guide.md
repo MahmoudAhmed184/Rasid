@@ -1,88 +1,98 @@
-# Maintainer Guide
+# Maintainer guide
 
-## Source-Of-Truth Order
+Use these checklists and rules to review changes, maintain platform and AI integrations, evolve storage, and ship releases.
 
-1. Current code and config.
-2. Generated manifest output after `npm run build`.
+## Source of truth order
+
+When sources disagree, trust them in this order:
+
+1. Current source code and configuration (`wxt.config.ts`, `package.json`, `eslint.config.mjs`).
+2. Generated manifests in `dist/chrome-mv3/manifest.json` and `dist/firefox-mv3/manifest.json`.
 3. `PRIVACY.md`.
-4. Current docs under `docs/`.
-5. Generated manifests as validation evidence after build.
+4. Maintained documents under `docs/`.
 
-If older docs disagree with current code, update the docs.
+Update stale documentation whenever code changes behavior.
 
-## Change Review Checklist
+## Change review checklist
 
-For every meaningful change, ask whether it affects:
+Check whether each pull request changes any of these areas:
 
-- platform support
-- permissions or host permissions
-- storage keys or backup/import behavior
-- AI prompt/provider behavior
-- SignalR, admin broadcast, or polling behavior
-- notification/download behavior
-- popup/dashboard/content UI
-- generated manifests
-- privacy disclosures
-- tests or validation commands
+- Supported platforms or marketplace selectors.
+- Manifest permissions, `optional_permissions`, or host permissions.
+- Storage keys, serialization order, or backup import and export behavior.
+- Bilingual `ar` and `en` dictionary keys, RTL or LTR CSS rules, and popup span IDs.
+- AI prompt templates, provider adapters, or ChatGPT bridge lifecycle.
+- SignalR connection handling, admin broadcasts, or polling intervals.
+- IPC sender authorization, HTML sanitization, or URL validation.
+- Notifications, audio playback, offscreen RPC, or ZIP download bounds.
+- Generated manifests, privacy disclosures, tests, or release scripts.
 
-## Platform Maintenance
+## Maintain platform modules
 
-Selectors and parsers drift with marketplace HTML. Keep platform-specific behavior in:
+Keep marketplace selectors, parsers, and content scripts inside `src/platforms/<platform>/`:
 
-- `src/platforms/<platform>/selectors.ts`
-- `src/platforms/<platform>/html-parser.ts`
-- `src/platforms/<platform>/content/*.ts`
-- `src/platforms/<platform>/adapter.ts`
-- `src/platforms/<platform>/monitoring.ts`
+- `selectors.ts`
+- `html-parser.ts`
+- `feeds.ts`
+- `monitoring.ts`
+- `adapter.ts`
+- `content/*.ts`
 
-Do not add platform-specific selectors to shared modules.
+Do not place platform-specific selectors in shared modules under `src/shared/` or `src/features/`.
 
-## AI Maintenance
+## Maintain AI providers and the ChatGPT bridge
 
-Provider endpoints and response shapes are owned by:
+Own provider endpoints and response extraction in these files:
 
 - `src/entities/ai/providers/openai.ts`
 - `src/entities/ai/providers/gemini.ts`
 - `src/entities/ai/providers/claude.ts`
 - `src/entities/ai/providers/shared.ts`
 
-Keep provider errors redacted and categorized. Do not log prompts or API keys.
+Follow these maintenance rules:
 
-Normal builds must remain bridge-first. Direct provider behavior, provider host permissions, and dashboard direct controls must stay gated behind `WXT_ENABLE_UNSAFE_DIRECT_AI=true`.
+1. Keep provider errors categorized with `AiProviderError` and omit API keys or raw prompts from error messages and logs.
+2. Keep fetch timeouts active through response body reads by calling `fetchJsonWithTimeout()`.
+3. Keep direct provider logic, provider host permissions, and dashboard direct controls gated behind `WXT_ENABLE_UNSAFE_DIRECT_AI=true`.
+4. Keep normal builds in ChatGPT bridge mode.
+5. Update both `openChatBridgePrompt` in `src/app/background/background-runtime-handlers.ts` and `entrypoints/chatgpt-bridge.ts` whenever bridge lifecycle behavior changes.
+6. Keep permission clicks in `src/app/dashboard/settings.ts` free of dynamic imports so Firefox and Zen Browser keep the user activation gesture.
 
-ChatGPT bridge maintenance must cover both the background `openChatBridgePrompt` handler and the unlisted `entrypoints/chatgpt-bridge.ts` script.
+## Maintain storage and security boundaries
 
-## Storage Maintenance
+When adding or changing storage keys:
 
-When adding state:
+1. Define the type in `src/shared/storage/schema.ts` or a dedicated module under `src/shared/storage/modules/`.
+2. Add validation and normalization, including HTTPS host checks for stored URLs.
+3. Serialize concurrent read-modify-write paths through a promise queue like `enqueueIngest` in `src/shared/storage/extension-storage.ts`.
+4. Add the key to `SNAPSHOT_KEYS` in `src/shared/storage/storage-keys.ts` only if it belongs in the persistent snapshot.
+5. Update `src/features/backup/repository.ts` and `BACKUP_RECOGNIZED_KEYS` in `src/app/dashboard/settings.ts` if backup files should carry the key.
+6. Update `PRIVACY.md` and `docs/06-storage-and-state.md`.
+7. Add or update Vitest tests under `tests/src/shared/storage/`.
 
-- define the type in `schema.ts` or a focused module
-- add a normalizer
-- update `SNAPSHOT_KEYS` only if it belongs in the persistent snapshot
-- update backup export/import intentionally
-- update `PRIVACY.md` and `docs/06-storage-and-state.md`
-- add or update tests when possible
+ESLint enforces two repository-wide code boundaries in `eslint.config.mjs`:
 
-## Release Maintenance
+- `src/**/*.ts`, `entrypoints/**/*.ts`, and `wxt.config.ts` forbid direct `innerHTML` or `outerHTML` assignment, `insertAdjacentHTML`, `eval`, and `Function` constructors.
+- `src/entities/**/*.ts` forbids importing `wxt/browser`, `src/app/**`, and `src/features/**`.
 
-Before release:
+Use `parseSafeDocument()` and `sanitizeHtmlForParsing()` from `src/shared/dom/safe-html.ts` before parsing untrusted HTML with `DOMParser`. Use `Object.hasOwn()` for dynamic dictionary lookups in `src/shared/i18n/` and prompt interpolation.
 
-- update `package.json` version in a normal PR; generated manifests read from that version
-- run `npm run release:check`
-- run `npm run release:zip`
-- run `npm run release:evidence`
-- run `npm run release:notes -- 1.0.0 .output/release-notes.md`
-- inspect `.output/` release assets and generated manifests
-- run `dotnet restore server/src/Rasid.Server.sln --locked-mode`, `dotnet build server/src/Rasid.Server.sln -c Release --no-restore`, and `dotnet test server/src/Rasid.Server.sln -c Release --no-build` when backend/admin-broadcast/freshness contracts changed
-- run `dotnet publish server/src/Rasid.Server.csproj -c Release --no-restore -o /tmp/rasid-server-publish` when backend release behavior changed
-- verify only the intended supported platforms appear in source, UI, permissions, and generated manifests
-- keep README, privacy text, store-review notes, and generated manifest claims aligned
-- dispatch `Extension Release` once with `create_release=false`, then with `create_release=true` for the draft GitHub Release
+## Release a new version
 
-Chrome Web Store submission, Firefox AMO signing, automated browser-store submission, and backend release artifacts are outside the documented extension release flow.
+1. Bump `version` in `package.json` and add the matching section to `CHANGELOG.md` in a pull request.
+2. Run `npm run release:check`.
+3. Run `npm run release:zip`.
+4. Run `npm run release:evidence -- <version>`.
+5. Run `npm run release:notes -- <version> .output/release-notes.md`.
+6. Inspect `.output/` files and both generated manifests.
+7. Run the locked backend restore, build, test, and publish sequence if backend code changed.
+8. Confirm `README.md`, `PRIVACY.md`, store review notes, and generated manifests agree on permissions and platforms.
+9. Dispatch `.github/workflows/extension-release.yml` with `version` set explicitly and `create_release=false` first, then `create_release=true` to create the draft GitHub release.
+
+Chrome Web Store submission, Firefox AMO signing, automated browser-store uploads, and backend release artifacts stay outside the extension release workflow.
 
 Related docs:
 
-- [`18-adding-a-platform.md`](18-adding-a-platform.md)
-- [`19-ai-provider-maintenance.md`](19-ai-provider-maintenance.md)
-- [`20-testing-strategy.md`](20-testing-strategy.md)
+- [Adding a platform](18-adding-a-platform.md)
+- [AI provider maintenance](19-ai-provider-maintenance.md)
+- [Testing strategy](20-testing-strategy.md)

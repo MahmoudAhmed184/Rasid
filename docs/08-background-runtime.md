@@ -1,107 +1,97 @@
-# Background Runtime
+# Background runtime
 
-The background runtime is the coordination point for persistent extension behavior.
+This reference documents background worker bootstrap, alarms, SignalR lifecycle, polling execution, notifications, audio, and ZIP downloads.
 
 ## Entrypoint
 
-`entrypoints/background.ts` uses `defineBackground({ type: "module" })` and runs:
+`entrypoints/background.ts` calls `defineBackground({ type: "module" })` and runs these steps on worker startup.
 
-- session storage access restriction
-- background app creation
-- notification handler registration
-- download handler registration
-- `runtime.onInstalled` bootstrap
-- `runtime.onStartup` bootstrap
-- `alarms.onAlarm` dispatch
-- background message bus registration
-- immediate worker-start bootstrap
+1. Calls `restrictBrowserSessionStorageToTrustedContexts()`.
+2. Creates the background app with `createBackgroundApp()`.
+3. Registers notification listeners and prunes expired notification payloads.
+4. Registers download `onChanged` cleanup listeners.
+5. Attaches `runtime.onInstalled`, `runtime.onStartup`, and `alarms.onAlarm` listeners.
+6. Calls `registerBackgroundRuntimeMessageBus()`.
+7. Starts `backgroundApp.ensureReady("worker-start")`.
 
 ## Bootstrap
 
-`createBackgroundApp().ensureReady(reason)` runs a single bootstrap promise at a time:
+`createBackgroundApp().ensureReady(reason)` shares a single in-flight promise and skips re-running once bootstrapped.
 
-1. `storage.ensureDefaults()`
-2. `offscreen.bootstrap()`
-3. `downloads.reconcilePendingCleanups()`
-4. `signalr.bootstrap(reason)`
-
-Once bootstrapped, later calls return immediately.
+1. Calls `storage.ensureDefaults()`.
+2. Calls `offscreen.bootstrap()`.
+3. Calls `downloads.reconcilePendingCleanups()`.
+4. Calls `signalr.bootstrap(reason)`.
 
 ## Alarms
 
-The SignalR manager handles these alarm names:
+`ALARM_NAMES` in `src/features/realtime/constants.ts` defines four alarms.
 
-- `jobs:poll`
-- `signalr:health`
-- `signalr:lease`
-- `signalr:reconnect`
+| Alarm name          | Cadence or delay                           | Role                                                                                                             |
+| ------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `jobs:poll`         | `settings.interval` (1 to 30 minutes)      | Runs polling when in polling or fallback mode, or when no live SignalR socket exists.                            |
+| `signalr:health`    | `1` minute                                 | Detects expired leases or missing connections without interrupting manual disconnects or active backoff windows. |
+| `signalr:lease`     | `4.5` minutes after connect or event       | Rotates out of the live SignalR socket before worker suspension and shifts briefly to polling.                   |
+| `signalr:reconnect` | Exponential delay from `1` to `15` minutes | Retries SignalR connection after failure, close, or lease rotation.                                              |
 
-`createRecurringSignalREffects()` schedules or clears alarms based on desired transport.
+`executeSignalREffects()` in `src/features/realtime/signalr-effects.ts` checks `browser.alarms.get()` before scheduling a periodic alarm. If an existing alarm already has the matching `periodInMinutes`, it skips `browser.alarms.create()` so repeated bootstraps do not starve the timer.
 
-## SignalR Lifecycle
+## SignalR lifecycle
 
-Desired transport is:
+`resolveDesiredTransport()` selects one of three transports.
 
-- `disabled` when `settings.systemEnabled === false`
-- `polling` when no enabled SignalR-capable supported platform exists or notification mode is `polling`
-- `signalr` otherwise
+- `disabled` when `settings.systemEnabled === false`.
+- `polling` when no enabled platform supports SignalR or when `settings.notificationMode === "polling"`.
+- `signalr` otherwise.
 
-SignalR states include:
+`SignalRStatus` values are `idle`, `connecting`, `connected`, `polling`, `backoff`, and `suspended`. The client uses `DEFAULT_SIGNALR_URL` (`https://rasid.runasp.net/jobNotificationHub`), negotiates WebSockets, Server-Sent Events, or Long Polling, sets `serverTimeoutInMilliseconds` to `120000`, and sets `keepAliveIntervalInMilliseconds` to `15000`.
 
-- `idle`
-- `connecting`
-- `connected`
-- `polling`
-- `backoff`
-- `suspended`
+When `handleAlarm()` handles `signalr:lease`, it passes `skipConnect: true` to `bootstrapInternal()` so the worker does not immediately open a replacement socket during rotation. When `handleHealthAlarm()` runs, it returns early if the connection was manually disconnected or if a `backoff` or `polling` retry time has not passed.
 
-The manager schedules reconnects with bounded exponential delay capped at 15 minutes.
+## Polling runtime
 
-## Polling Runtime
+`runPollingCycle()` runs inside `ingestionQueue` for scheduled polls and bypasses the queue through `inFlightManualScan` for manual checks.
 
-`runPollingCycle()`:
+- Returns `noop` with `system-disabled` when monitoring is disabled.
+- Returns `noop` with `no-platforms` when no platform feeds are enabled.
+- Fetches feeds with a 15-second timeout (`2000` ms on manual scans), `GET`, `credentials: "omit"`, `cache: "no-store"`, and `referrerPolicy: "no-referrer"`.
+- Treats HTTP `202`, empty HTML, and `detectChallengePage()` hits as fetch errors, recording them in `lastMonitoringErrors`.
+- Hydrates unseen Khamsat candidates to confirm a publish date within 48 hours (`KHAMSAT_PUBLISH_FRESHNESS_HOURS`).
+- Hydrates unseen non-Khamsat candidates with per-platform delays (Mostaql `3000` ms, Khamsat `2000` ms, Nafezly `1000` ms) on scheduled polls.
+- Uses a `3800` ms total budget, `1500` ms hydration budget, concurrency of `4`, and at most `4` synchronous non-Khamsat hydrations per platform on manual scans.
+- Applies `applyJobFilters()` before ingestion. Stale Khamsat items and filtered-out items are passed to `rememberJobsWithoutStats()`.
+- Calls `storage.ingestJobs()` for matching jobs, updates runtime timestamps and errors, calls `storage.mergeRecentJobs()`, and calls `publishJobBatch()`.
 
-- exits early when the system is disabled
-- exits early when no active platform feeds are enabled
-- fetches feed HTML with a 15-second timeout and challenge-page detection
-- records per-platform fetch failures in runtime state
-- parses listings through platform monitoring adapters
-- ingests and deduplicates jobs
-- hydrates unseen Khamsat requests for publish-date freshness before ingestion
-- hydrates newly ingested jobs where possible
-- applies filters
-- merges recent jobs
-- publishes the batch
+## Notifications and audio
 
-## Notifications And Audio
+`createNotificationService()` creates one notification per job rather than grouping jobs into a summary alert.
 
-Notifications:
+- Syncs active language from extension storage via `syncLanguage()` before formatting text with `t()`.
+- Staggers multiple job notifications by `index * 300` ms (`NOTIFICATION_STAGGER_MS`) to prevent notification coalescing.
+- Uses `/platforms/Mostql.png`, `/platforms/Khamsat.png`, or `/platforms/Nafezly.png`, falling back to `/icons/icon128.png`.
+- Stores `notification:<id>` before calling `browser.notifications.create()` and deletes it if creation throws or the notification closes.
+- Re-validates the stored URL against HTTPS `mostaql.com`, `khamsat.com`, and `nafezly.com` on click before opening a new tab.
+- Includes `buttons`, `priority: 2`, `requireInteraction: true`, and `onButtonClicked` on Chrome and non-Firefox builds. Omits those fields and listener on Firefox.
 
-- are created through `browser.notifications.create`
-- use platform icons from `/platforms/Mostql.png`, `/platforms/Khamsat.png`, and `/platforms/Nafezly.png`, falling back to `/icons/icon128.png`
-- store click payloads before notification creation
-- remove payloads when notifications close
-- consume payloads on click
-- omit rich fields and buttons on Firefox
+`onAdminMessageReceived` checks existing `adminMessages` for duplicate IDs before storing and calling `showAdminMessageNotification()`.
 
-Admin broadcasts received through SignalR `AdminMessageReceived` are stored in `adminMessages`, trigger `showAdminMessageNotification()`, and appear in the popup unread banner.
-
-Audio:
-
-- uses a generated two-tone `AudioContext` sequence
-- runs in offscreen mode on Chrome
-- runs through the same task contract in local mode where registered
+`createAudioService()` plays a two-tone sine sequence (`800` Hz for `0.15` s, then `1000` Hz at `0.2` s for `0.15` s). It deduplicates concurrent calls in both the background wrapper and direct playback helper, and closes the `AudioContext` in `finally`. A fallback timer (`maxDurationMs + 100`) resolves playback if audio hardware is suspended. The `testSound` message handler fires playback without awaiting completion.
 
 ## Downloads
 
-ZIP downloads:
+`downloadZip` in `src/app/background/background-runtime-handlers.ts` coordinates archive exports.
 
-- are created by offscreen/local task `downloads.create-zip-url`
-- are started with `browser.downloads.download({ saveAs: true })`
-- are tracked for Blob URL cleanup by download ID
-- are revoked after completion/interruption or startup reconciliation
+1. Sends `downloads.create-zip-url` to the offscreen or local task manager.
+2. Starts the save dialog with `browser.downloads.download({ url, filename, saveAs: true })`.
+3. Revokes the object URL immediately if `browser.downloads.download()` throws.
+4. Persists a `download-cleanup:<downloadId>` record through `downloads.trackObjectUrlDownload()`.
+5. Calls `browser.downloads.search({ id: downloadId })` to reconcile immediately if the fast Blob download already reached `complete` or `interrupted`.
 
-## Validation Commands
+`zip-downloads.ts` limits archives to `80` entries, `10` MiB per remote file, `50` MiB total entry bytes, and a `15`-second remote fetch timeout. It checks `response.url` after fetch to block redirects off `mostaql.com`, `khamsat.com`, and `nafezly.com`, and streams bodies to enforce byte limits. Dot-only or Windows reserved archive names (`CON`, `PRN`, `AUX`, `NUL`, `COM1` through `COM9`, `LPT1` through `LPT9`) sanitize to `rasid-export.zip`.
+
+## Validation commands
+
+Run these commands to verify background changes.
 
 ```bash
 npm run typecheck
@@ -110,7 +100,7 @@ npm run build
 npm run lint:firefox
 ```
 
-Related docs:
+## Related documents
 
-- [`03-runtime-data-flow.md`](03-runtime-data-flow.md)
-- [`07-runtime-messaging.md`](07-runtime-messaging.md)
+- [Runtime data flow](03-runtime-data-flow.md)
+- [Runtime messaging](07-runtime-messaging.md)

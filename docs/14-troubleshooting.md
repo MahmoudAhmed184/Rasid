@@ -1,54 +1,65 @@
 # Troubleshooting
 
-## Install And Build
+Use these tables to diagnose and fix common build, runtime, AI, content-script, and export issues.
 
-| Symptom                                          | Cause to check                                                | Action                                                                                  |
-| ------------------------------------------------ | ------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| TypeScript cannot find WXT types                 | `.wxt/` missing                                               | Run `npm ci` or `npm run postinstall`.                                                  |
-| Firefox lint fails because source dir is missing | `dist/firefox-mv3` not built                                  | Run `npm run build:firefox`.                                                            |
-| Build emits Firefox offscreen skip warning       | Chrome-only offscreen entrypoint                              | Expected because offscreen is Chrome-only in this repo.                                 |
-| Prettier reports server Markdown                 | `server/` is not ignored wholesale by current Prettier config | Format or fix the reported Markdown; explicit docs checks may include `server/**/*.md`. |
+## Install and build
 
-## Runtime
+| Symptom                                              | Cause to check                                                       | Action                                                                                  |
+| ---------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| TypeScript cannot find WXT types                     | `.wxt/` directory is missing                                         | Run `npm ci` or `npm run postinstall`.                                                  |
+| Firefox lint fails because source dir is missing     | `dist/firefox-mv3` has not been built                                | Run `npm run build:firefox`.                                                            |
+| Build logs a Firefox offscreen skip warning          | `wxt.config.ts` removes the Chrome-only `offscreen` entrypoint       | Ignore the warning. Firefox does not use the `offscreen` permission or page.            |
+| Prettier flags Markdown files under `server/`        | `.prettierignore` ignores only `server/**/bin/` and `server/**/obj/` | Format the flagged file or fix its formatting before running `npm run format:check`.    |
+| Windows release script fails spawning `npx` or `npm` | Older script version lacked Windows shell handling                   | Confirm you are on `v1.3.1` or newer, which sets `shell: process.platform === 'win32'`. |
+| Node version error during install or test            | Local Node.js is older than `20.19.0`                                | Upgrade to Node.js `20.19.0` or newer (CI uses Node.js `24`).                           |
 
-| Symptom                          | Check                                                                                                          |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| No notifications                 | Browser notification permission, dashboard notification state, quiet hours, filters, and platform toggles.     |
-| Manual check returns no jobs     | Popup diagnostics and dashboard runtime monitoring errors.                                                     |
-| Realtime never connects          | Default backend reachability and `notificationMode`; current settings always resolve the packaged backend URL. |
-| Polling only mode stays active   | `notificationMode === "polling"` or SignalR fallback state.                                                    |
-| Notification click does not open | Stored notification payload may be expired, consumed, or URL may fail supported HTTPS host validation.         |
+## Runtime and notifications
 
-## AI And Bridge
+| Symptom                               | Cause to check                                                                               | Action                                                                                        |
+| ------------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| No notifications appear               | Browser notification permission, extension toggle, quiet hours, filters, or platform toggles | Check browser settings, `#toggleNotificationsBtn`, quiet hours, and **Smart Filters**.        |
+| Manual check returns no jobs          | Platform fetch error, challenge response (HTTP 202 or marker), or already-seen job IDs       | Run popup diagnostics and inspect `lastMonitoringErrors` in runtime state.                    |
+| SignalR never connects                | Default backend reachability or `notificationMode`                                           | Confirm `https://rasid.runasp.net/jobNotificationHub` is reachable and mode is not `polling`. |
+| Polling mode remains active           | `notificationMode` is `polling`, or SignalR is in fallback state after disconnect            | Switch `notificationMode` to `auto` or `signalr` and save settings.                           |
+| Clicking a notification opens nothing | Payload expired or was consumed, or URL failed HTTPS marketplace host validation             | Confirm the URL uses `https:` on `mostaql.com`, `khamsat.com`, or `nafezly.com`.              |
+| Dashboard save blocks on hidden modal | Older build validated `#promptModal` fields during settings save                             | Confirm you are on `v1.3.1` or newer, which excludes `#promptModal` from settings validation. |
+| Notification sound never resolves     | Older build lacked fallback timer cleanup when audio hardware is suspended                   | Confirm `audio-service.ts` resolves via the `maxDurationMs + 100` fallback timer.             |
 
-| Symptom                                           | Check                                                                                                |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Direct mode is unavailable                        | The build must include `WXT_ENABLE_UNSAFE_DIRECT_AI=true`; normal builds force bridge mode.          |
-| Direct mode says API key required                 | Dashboard direct-mode API key field and session storage lifetime.                                    |
-| Direct mode says model required                   | Dashboard model field.                                                                               |
-| Direct mode requires host permission              | Re-enable direct mode so the dashboard can request the selected provider host permission.            |
-| Provider returns authentication/rate/safety error | Provider key, model, quota, and provider policy.                                                     |
-| Bridge prompt does not appear                     | ChatGPT URL host, optional host permission, injection status, prompt expiry, and input availability. |
-| Bridge prompt appears but is not sent             | Expected current behavior; the extension does not click submit.                                      |
+## AI providers and ChatGPT bridge
 
-## Content Scripts
+| Symptom                                                | Cause to check                                                                                   | Action                                                                                                  |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Direct AI provider mode is unavailable                 | Build lacks `WXT_ENABLE_UNSAFE_DIRECT_AI=true`                                                   | Rebuild with `WXT_ENABLE_UNSAFE_DIRECT_AI=true` only for local side builds. Normal builds force bridge. |
+| Direct mode reports missing API key                    | `aiApiKeySecret` is empty or browser session restarted                                           | Re-enter the key in **Advanced Settings**. Session keys do not persist across browser restarts.         |
+| Direct mode reports missing model                      | `#aiModel` is empty                                                                              | Enter a valid model identifier and save.                                                                |
+| Direct mode fails on host permission                   | Optional provider host permission is missing                                                     | Save settings again or grant the provider host permission when prompted.                                |
+| Provider returns authentication, rate, or safety error | Invalid key, quota limit, model mismatch, timeout, or Gemini `promptFeedback` block              | Verify key, model, and quota. Requests abort after 45 seconds including response body reads.            |
+| Firefox or Zen shows no ChatGPT permission dialog      | Dynamic import or async gap broke transient user activation before `permissions.request()`       | Update to `v1.2.1` or newer and click the ChatGPT permission button in **Advanced Settings**.           |
+| Bridge prompt does not appear on ChatGPT               | Host is not `chatgpt.com` or `chat.openai.com`, permission denied, prompt expired, or tab closed | Check `#aiChatUrl`, grant permission, and confirm the 5-minute TTL on `pendingChatGptPrompt`.           |
+| Bridge prompt appears but is not submitted             | Expected behavior                                                                                | Review and submit the prompt manually. Rasid never clicks the send button.                              |
 
-| Symptom                          | Check                                                                                |
-| -------------------------------- | ------------------------------------------------------------------------------------ |
-| Platform panel does not appear   | Platform URL, adapter `matchPage()`, target selectors, and deferred mount readiness. |
-| Autofill does not apply          | Current page project ID must match the queued draft project ID.                      |
-| Autofill retries                 | Target form fields are not ready yet.                                                |
-| Autofill clears without applying | Draft expired or belongs to another page.                                            |
+## Content scripts and autofill
 
-## Export And Downloads
+| Symptom                           | Cause to check                                                           | Action                                                                                           |
+| --------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Platform panel does not render    | URL does not match `matchPage()`, selector drifted, or mount is deferred | Inspect page selectors under `src/platforms/<platform>/selectors.ts`.                            |
+| Autofill does not populate fields | Page project ID differs from the queued draft project ID                 | Re-trigger autofill from the matching project or tracked card.                                   |
+| Autofill keeps retrying           | Target form fields are not mounted in the DOM yet                        | Wait for page hydration or update the platform form selectors.                                   |
+| Autofill clears without applying  | Queued draft expired or targeted another project                         | Queue a fresh draft for the active project.                                                      |
+| Labels stay in the wrong language | Stored `language` differs from active UI state                           | Toggle the language button in the popup or dashboard to sync `language` and `settings.language`. |
 
-| Symptom                                          | Check                                                                                      |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| ZIP export contains `.error.txt` entries         | Individual attachment fetch failed, was too large, used an unsupported host, or timed out. |
-| ZIP download starts but Blob URL remains pending | Download cleanup service reconciles on startup and download completion/interruption.       |
-| Export skips entries                             | ZIP entry count is capped at 80.                                                           |
+## Exports and downloads
 
-## Diagnostics Commands
+| Symptom                                               | Cause to check                                                                                                | Action                                                                                           |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| ZIP contains `.error.txt` entries                     | Attachment fetch failed, timed out after 15s, exceeded size limits, or redirected off allowlisted HTTPS hosts | Read the error text inside each `.error.txt` entry. Limits are 10 MiB per file and 50 MiB total. |
+| Export skips entries with a `skipped-files.error.txt` | Input exceeded `MAX_ZIP_ENTRIES` (`80`)                                                                       | Split the export into smaller batches of 80 entries or fewer.                                    |
+| Filename changed to `rasid-export.zip`                | Name contained only dots or matched a Windows reserved device name                                            | Provide a non-reserved filename before exporting.                                                |
+| Blob URL remains tracked after download               | Cleanup record awaits download completion or interruption reconciliation                                      | Reopen the background worker or wait for `downloads.onChanged` reconciliation.                   |
+
+## Run diagnostic commands
+
+Run the standard validation commands to isolate build, lint, test, or backend failures:
 
 ```bash
 npm run typecheck
@@ -61,7 +72,7 @@ dotnet build server/src/Rasid.Server.sln -c Release --no-restore
 dotnet test server/src/Rasid.Server.sln -c Release --no-build
 ```
 
-Targeted scans:
+Scan for platform references or sensitive storage and feature symbols:
 
 ```bash
 rg -n "mostaql|khamsat|nafezly" README.md docs src entrypoints wxt.config.ts
@@ -70,5 +81,5 @@ rg -n "pendingChatGptPrompt|aiApiKeySecret|adminMessages|openChatBridgePrompt|WX
 
 Related docs:
 
-- [`08-background-runtime.md`](08-background-runtime.md)
-- [`10-ai-proposals-and-chatgpt-bridge.md`](10-ai-proposals-and-chatgpt-bridge.md)
+- [Background runtime](08-background-runtime.md)
+- [AI proposals and ChatGPT bridge](10-ai-proposals-and-chatgpt-bridge.md)

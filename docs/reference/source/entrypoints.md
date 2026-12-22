@@ -1,198 +1,84 @@
-# Source Reference: Entrypoints
+# Source reference: entrypoints
 
-Runtime contexts: WXT background, content scripts, extension pages, and Chrome offscreen page.
+All files in this document live under `entrypoints/` and wire WXT build targets to `src/app/`.
 
-Automated coverage:
+These test files cover the entrypoints.
 
-- `tests/e2e/chrome/extension-smoke.spec.ts` loads the built Chrome extension with Playwright and smokes service worker, popup, dashboard, and a fixture-routed content page.
-- `tests/e2e/firefox/manifest-smoke.test.ts` and `tests/e2e/firefox/generated-pages.spec.ts` cover Firefox generated manifest and page rendering behavior.
+- `tests/e2e/chrome/extension-smoke.spec.ts` loads the built Chrome extension and tests the worker, popup, dashboard, and a fixture content page.
+- `tests/e2e/chrome/end-to-end-workflows.spec.ts` covers end-to-end extension workflows with local fixtures.
+- `tests/e2e/chrome/dashboard-screenshots.spec.ts` verifies Arabic and English dashboard layouts and captures screenshots.
+- `tests/e2e/firefox/manifest-smoke.test.ts`, `tests/e2e/firefox/generated-pages.spec.ts`, and `tests/e2e/firefox/web-ext-run-smoke.test.ts` cover Firefox manifest and page checks.
 
 ## `entrypoints/background.ts`
 
-Purpose: WXT background entrypoint.
+This WXT module background entrypoint (`type: 'module'`) boots the background app and registers lifecycle, alarm, and message listeners.
 
-Key imports:
+| Function                           | Purpose                                                         | Inputs                      | Outputs | Side effects, errors, and security                                                                                           |
+| ---------------------------------- | --------------------------------------------------------------- | --------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `runTask(label, task)`             | Runs an async task and logs failures with a label.              | label string, async closure | `void`  | Catches rejections and logs to `console.error`.                                                                              |
+| `main()` inside `defineBackground` | Restricts session storage, builds app, and registers listeners. | none                        | `void`  | Calls `restrictBrowserSessionStorageToTrustedContexts()`, registers notification, download, lifecycle, alarm, and bus hooks. |
 
-- `browser` from `wxt/browser`
-- `defineBackground`
-- `createBackgroundApp`
-- `registerBackgroundRuntimeMessageBus`
-- `restrictBrowserSessionStorageToTrustedContexts`
-
-Key export: default WXT background definition.
-
-Functions:
-
-| Function                           | Purpose                                                       | Inputs                                       | Output | Side effects, errors, security                                                                                                                                  |
-| ---------------------------------- | ------------------------------------------------------------- | -------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `runTask(label, task)`             | Runs an async background task and logs failures with a label. | `label: string`, `task: () => Promise<void>` | `void` | Catches and logs errors; prevents unhandled promise rejections.                                                                                                 |
-| `main()` inside `defineBackground` | Creates the background app and registers runtime listeners.   | none                                         | `void` | Restricts session storage access, registers notification/download handlers, runtime lifecycle handlers, alarm handler, message bus, and worker-start bootstrap. |
-
-Browser APIs touched: `runtime.onInstalled`, `runtime.onStartup`, `alarms.onAlarm`.
+This entrypoint listens on `browser.runtime.onInstalled`, `browser.runtime.onStartup`, and `browser.alarms.onAlarm`.
 
 ## `entrypoints/chatgpt-bridge.ts`
 
-Purpose: WXT unlisted script for ChatGPT bridge prompt insertion.
+This WXT unlisted script has no static manifest match rules. The background handler injects `/chatgpt-bridge.js` into `chatgpt.com` or `chat.openai.com` with `browser.scripting.executeScript` after optional host permission approval.
 
-Key imports:
+Its `main()` function calls `createChatGptBridgeRepositories()` and passes only `proposalRepository` to `initChatgptBridge()`.
 
-- `defineUnlistedScript`
-- `createChatGptBridgeRepositories`
-- `initChatgptBridge`
+## Platform content entrypoints
 
-Key export: default WXT unlisted script definition.
+Each platform entrypoint imports its stylesheet, initializes stored language with `void initStorageLanguage()`, creates narrowed content repositories, and starts both `bootstrapPlatformContent()` and `bootstrapPlatformAutofill()`.
 
-Runtime configuration: no static manifest matches. The background runtime injects packaged `/chatgpt-bridge.js` into `chatgpt.com` or `chat.openai.com` with `browser.scripting.executeScript` after optional host permission approval.
+| Entrypoint file                        | Match source             | Run timing      | Stylesheet                              |
+| -------------------------------------- | ------------------------ | --------------- | --------------------------------------- |
+| `entrypoints/mostaql.content/index.ts` | `mostaqlAdapter.matches` | `document_idle` | `entrypoints/mostaql.content/style.css` |
+| `entrypoints/khamsat.content/index.ts` | `khamsatAdapter.matches` | `document_idle` | `entrypoints/khamsat.content/style.css` |
+| `entrypoints/nafezly.content/index.ts` | `nafezlyAdapter.matches` | `document_idle` | `entrypoints/nafezly.content/style.css` |
 
-Functions:
-
-| Function                               | Purpose                                                      | Inputs | Output | Side effects, errors, security                                                         |
-| -------------------------------------- | ------------------------------------------------------------ | ------ | ------ | -------------------------------------------------------------------------------------- |
-| `main()` inside `defineUnlistedScript` | Creates bridge-only repositories and initializes bridge app. | none   | `void` | Gives bridge code only `proposalRepository`; no backup/settings repository is exposed. |
-
-## Platform Content Entrypoints
-
-Files:
-
-- `entrypoints/mostaql.content/index.ts`
-- `entrypoints/khamsat.content/index.ts`
-- `entrypoints/nafezly.content/index.ts`
-
-Purpose: WXT content scripts for supported platforms.
-
-Common key imports:
-
-- `defineContentScript`
-- platform CSS
-- `bootstrapPlatformContent`
-- `bootstrapPlatformAutofill`
-- `createPlatformContentServices`
-- `createPlatformContentRepositories`
-- platform adapter
-
-Runtime configuration:
-
-| File                                   | Match source             | Run timing      |
-| -------------------------------------- | ------------------------ | --------------- |
-| `entrypoints/mostaql.content/index.ts` | `mostaqlAdapter.matches` | `document_idle` |
-| `entrypoints/khamsat.content/index.ts` | `khamsatAdapter.matches` | `document_idle` |
-| `entrypoints/nafezly.content/index.ts` | `nafezlyAdapter.matches` | `document_idle` |
-
-Functions:
-
-| Function                                     | Purpose                                                                                        | Inputs | Output | Side effects, errors, security                                                                                     |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------ | ------ | ------------------------------------------------------------------------------------------------------------------ |
-| `main()` inside each platform content script | Creates narrowed content repositories, bootstraps platform UI, and bootstraps queued autofill. | none   | `void` | Exposes only prompt/proposal/tracking repositories to content services; mounts only the imported platform adapter. |
-
-CSS assets:
-
-- `entrypoints/mostaql.content/style.css`: Mostaql injected UI styles, modal/toast/autofill/track-button styles, reduced-motion overrides.
-- `entrypoints/khamsat.content/style.css`: Khamsat injected panel/autofill styles and reduced-motion overrides.
-- `entrypoints/nafezly.content/style.css`: Nafezly injected panel/autofill styles and reduced-motion overrides.
+All three stylesheets define reduced-motion rules under `@media (prefers-reduced-motion: reduce)`. The Khamsat and Nafezly stylesheets also include explicit `[dir='rtl']` and `[dir='ltr']` rules for their panels.
 
 ## `entrypoints/popup/index.html`
 
-Purpose: Arabic RTL popup shell.
+This Arabic RTL HTML shell loads `./main.ts` and defines these element IDs.
 
-Runtime context: extension action popup.
-
-Important elements:
-
-- `todayCount`
-- `totalSeen`
-- `lastCheck`
-- `open-dashboard-btn`
-- `checkNowBtn`
-- `toggleNotificationsBtn`
-- `checkConnectionBtn`
-- `connectionReport`
-- `adminMessagesBanner`
-- `adminMessageText`
-- `adminMessageLink`
-- `dismissAdminMessageBtn`
-
-No functions. It loads `./main.ts`.
+- Header and branding use `popupPageTitle`, `popupBrandTitle`, `popupBrandTagline`, `langToggleBtn`, and `langToggleText`.
+- The admin banner uses `adminMessagesBanner`, `adminMessagesTitle`, `adminMessagesBadge`, `dismissAdminMessageBtn`, `adminMessageText`, `adminMessageLink`, and `adminMessageLinkText`.
+- Statistics and status use `statsPanelSection`, `todayCountLabel`, `todayCount`, `totalSeenLabel`, `totalSeen`, and `lastCheck`.
+- Actions and feedback use `mainActionsSection`, `open-dashboard-btn`, `openDashboardBtnText`, `checkNowBtn`, `checkNowBtnText`, `toggleNotificationsBtn`, `toggleNotificationsBtnText`, `checkConnectionBtn`, `checkConnectionBtnText`, and `connectionReport`.
+- Footer links use `footerMostaqlLink`, `footerKhamsatLink`, and `footerNafezlyLink`.
 
 ## `entrypoints/popup/main.ts`
 
-Purpose: popup mount entrypoint.
-
-Key imports:
-
-- `createBrowserRepositories`
-- `bootstrapPopup`
-
-Functions:
-
-| Function  | Purpose                                                      | Inputs | Output | Side effects, errors, security                                                         |
-| --------- | ------------------------------------------------------------ | ------ | ------ | -------------------------------------------------------------------------------------- |
-| `mount()` | Creates browser repositories and boots the popup controller. | none   | `void` | Reads/writes through `MonitoringRepository`; registers DOM behavior in extension page. |
-
-DOMContentLoaded behavior: waits for `DOMContentLoaded` when the document is still loading, otherwise mounts immediately.
+This script calls `createPopupRepositories()` and passes `monitoringRepository`, `adminMessages`, and `language` callbacks to `bootstrapPopup()`. It waits for `DOMContentLoaded` when `document.readyState === 'loading'`.
 
 ## `entrypoints/dashboard/index.html`
 
-Purpose: Arabic RTL dashboard/options page.
+This Arabic RTL dashboard and options shell loads `./main.ts`. It contains:
 
-Runtime context: extension page opened through `options_ui`.
-
-Important sections:
-
-- overview
-- bids tracker
-- filters
-- prompts
-- proposals
-- settings
-- global monitoring switch
-- backup export/import controls
-
-No functions. It loads `./main.ts`.
+- Sidebar navigation tabs (`overview`, `bids-tracker`, `filters`, `prompts`, `proposals`, and `settings`), `#systemToggle`, and `#langToggleBtn`.
+- Overview cards and `#recentProjectsList`.
+- Mostaql bid tracker summary cards, `#bidsStatusGrid`, and `#bidsTimelineList`.
+- Filter inputs, platform toggles, and category toggles.
+- Prompt list `#promptsList` and accessible editor dialog `#promptModal`.
+- Proposal quick template textarea `#proposalTemplate`.
+- Language selector `#settingsLanguageSelect`, AI mode selector, `#aiDirectSettingsMount`, `#aiBridgeSettings`, `#grantChatGptPermissionBtn`, `#chatGptPermissionStatus`, polling interval, notification mode, quiet hours, diagnostics buttons, and backup controls.
+- Sticky footer with `#saveStatus` and `#saveAllBtn`.
 
 ## `entrypoints/dashboard/main.ts`
 
-Purpose: dashboard mount entrypoint.
-
-Key imports:
-
-- `createBrowserRepositories`
-- `bootstrapDashboard`
-
-Functions:
-
-| Function  | Purpose                                                               | Inputs | Output | Side effects, errors, security                                                                |
-| --------- | --------------------------------------------------------------------- | ------ | ------ | --------------------------------------------------------------------------------------------- |
-| `mount()` | Creates full browser repositories and boots the dashboard controller. | none   | `void` | Dashboard receives backup, monitoring, prompt, proposal, settings, and tracking repositories. |
-
-DOMContentLoaded behavior: waits for `DOMContentLoaded` when needed, otherwise mounts immediately.
+This script calls `createBrowserRepositories()` and passes all repositories to `bootstrapDashboard(document, repositories)`. It waits for `DOMContentLoaded` when `document.readyState === 'loading'`.
 
 ## `entrypoints/offscreen/index.html`
 
-Purpose: Chrome-only offscreen document.
-
-Runtime context: Chrome MV3 offscreen page.
-
-Important metadata:
-
-- `meta name="wxt.include" content='["chrome"]'`
-- loads `./main.ts`
-
-No functions.
+This Chrome-only offscreen document declares `<meta name="wxt.include" content='["chrome"]' />` and loads `./main.ts`. `wxt.config.ts` removes the `offscreen` entrypoint from Firefox builds inside the `entrypoints:found` hook.
 
 ## `entrypoints/offscreen/main.ts`
 
-Purpose: starts the offscreen task listener.
+This script invokes `initOffscreen()` at top level to register the offscreen RPC listener.
 
-Key import: `initOffscreen`.
+These documents cover related messaging and background details.
 
-Functions:
-
-| Function                         | Purpose                             | Inputs | Output | Side effects, errors, security                                        |
-| -------------------------------- | ----------------------------------- | ------ | ------ | --------------------------------------------------------------------- |
-| top-level `initOffscreen()` call | Initializes offscreen RPC listener. | none   | `void` | Registers `browser.runtime.onMessage` listener inside offscreen page. |
-
-Related docs:
-
-- [`../07-runtime-messaging.md`](../../07-runtime-messaging.md)
-- [`app-background.md`](app-background.md)
-- [`features-realtime-notifications-downloads.md`](features-realtime-notifications-downloads.md)
+- [Runtime messaging](../../07-runtime-messaging.md)
+- [App background reference](app-background.md)
+- [Realtime, notifications, and downloads](features-realtime-notifications-downloads.md)
