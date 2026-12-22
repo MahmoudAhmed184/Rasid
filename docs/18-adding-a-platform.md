@@ -1,66 +1,64 @@
-# Adding A Platform
+# Adding a platform
 
-Adding a platform is a release-surface change, not only a parser change.
+Follow these steps to add a new freelance marketplace to Rasid. Adding a platform changes permissions, IPC allowlists, storage keys, localization, UI, and release manifests.
 
-## Required Extension Surfaces
+## Register the platform model and module
 
-1. Add or confirm the platform ID in `src/entities/platform/model.ts`.
-2. Add display name and host mapping.
-3. Add monitoring defaults only when the platform is intended to ship.
-4. Add platform folder under `src/platforms/<platform>/`.
-5. Add adapter, selectors, content extraction, feeds, monitoring adapter, and HTML parser.
-6. Register the platform in `src/platforms/registry.ts`.
-7. Add a WXT content entrypoint if content UI ships.
-8. Add required or optional host permission in `wxt.config.ts` only when the new behavior needs it.
-9. Add popup/dashboard UI where relevant.
-10. Update `PRIVACY.md`, README, and docs.
-11. Build and inspect generated manifests.
-12. Add tests or fixtures where possible.
+1. Add the platform ID, display name, and allowed hostname in `src/entities/platform/model.ts`. `src/platforms/platform-ids.ts` re-exports those definitions.
+2. Add the platform ID to `SUPPORTED_MONITORING_PLATFORM_IDS` and `DEFAULT_MONITORED_PLATFORMS` in `src/entities/settings/model.ts`.
+3. Create `src/platforms/<platform>/` with these files:
+    - `adapter.ts`
+    - `selectors.ts`
+    - `feeds.ts`
+    - `monitoring.ts`
+    - `html-parser.ts`
+    - `index.ts`
+    - `content/data.ts`
+    - `content/project-panel.ts`
+    - `content/autofill.ts` (when autofill is supported)
+4. Implement the contracts defined in `src/platforms/contracts.ts`.
+5. Register the module, parser entry, monitoring adapter factory, and `realtime.supportsSignalR` flag in `src/platforms/registry.ts`.
 
-## Platform Module Minimum
+## Wire entrypoints, permissions, and allowlists
 
-Recommended files:
+1. Add a content entrypoint under `entrypoints/<platform>.content/` with `index.ts` and `style.css`, including `@media (prefers-reduced-motion: reduce)`.
+2. Add the required HTTPS host pattern to `hostPermissions` in `wxt.config.ts`.
+3. Add the hostname to `TRUSTED_CONTENT_SCRIPT_HOSTS` in `src/app/background/background-message-bus.ts`.
+4. Add the hostname to `AI_CONTEXT_URL_HOSTS` in `src/app/background/background-messages.ts`.
+5. Add the hostname to `NOTIFICATION_ALLOWED_HOSTS` in `src/features/notifications/service.ts`.
+6. Add the hostname to `ZIP_ALLOWED_REMOTE_HOSTS` in `src/features/downloads/zip-downloads.ts` if exports fetch attachments from the platform.
+7. Add the autofill storage key to `PLATFORM_AUTOFILL_KEYS` in `src/shared/storage/modules/proposal-state-storage.ts` and `BACKUP_RECOGNIZED_KEYS` in `src/app/dashboard/settings.ts` if autofill is supported.
 
-- `adapter.ts`
-- `selectors.ts`
-- `feeds.ts`
-- `monitoring.ts`
-- `html-parser.ts`
-- `index.ts`
-- `content/data.ts`
-- `content/project-panel.ts` or equivalent
-- optional `content/autofill.ts`
+## Wire UI and localization
 
-## Parser Rules
+1. Add the platform toggle row to `entrypoints/dashboard/index.html` and map its element ID in `PLATFORM_FIELD_IDS` inside `src/app/dashboard/settings.ts`.
+2. Add the platform footer link to `entrypoints/popup/index.html` and update the column count of `.popup-footer` in `src/app/popup/popup.css` if adding a link.
+3. Add Arabic and English labels in `src/shared/i18n/ar.ts` and `src/shared/i18n/en.ts`, and update `src/app/dashboard/i18n.ts`, `src/app/dashboard/projects.ts`, and `src/app/popup/index.ts`.
 
-- Resolve URLs through `resolvePlatformUrl()` or an equivalent allowlisted helper.
-- Deduplicate parsed jobs by stable ID.
-- Return partial detail data from project parsers and `null` when no useful fields are found.
-- Treat anti-bot/challenge pages as fetch failures before parsing where possible.
+## Follow parser and content-script rules
 
-## Content Script Rules
+Follow these implementation rules for every new platform module:
 
-- Match only required host patterns.
-- Use adapter `matchPage()` to scope UI contributions.
-- Use safe DOM creation and `textContent` for user/platform data.
-- Do not submit forms automatically.
+- Resolve all parsed URLs through `resolvePlatformUrl()` with `https:` and the platform host allowlist.
+- Deduplicate parsed listings by stable project ID.
+- Return partial project details from `parseProjectHtml()`, and return `null` when no useful field is found.
+- Detect anti-bot challenge pages before parsing HTML.
+- Scope injected UI with `matchPage()` and create DOM elements with `textContent`, never `innerHTML` or `insertAdjacentHTML`.
+- Never submit marketplace forms automatically.
 - Queue autofill drafts through the proposal repository and clear them after use or expiry.
+- Pass any raw HTML strings through `parseSafeDocument()` or `sanitizeHtmlForParsing()` from `src/shared/dom/safe-html.ts`.
 
-## Release Rules
+## Add tests and verify release readiness
 
-Do not claim a platform is supported until all of these are true:
+1. Add HTML fixtures under `tests/fixtures/<platform>/`.
+2. Add adapter, selector, HTML parser, and content-script tests under `tests/src/platforms/<platform>/`.
+3. Update `tests/entrypoints/manifest-policy.test.ts` and `README.md`, `PRIVACY.md`, `docs/12-browser-permissions-and-privacy.md`, `docs/16-store-review-notes.md`, and `docs/17-privacy-and-security-model.md`.
+4. Run `npm run release:check`.
+5. Inspect `dist/chrome-mv3/manifest.json` and `dist/firefox-mv3/manifest.json` to confirm the host pattern and content script match only the intended marketplace.
 
-- source module exists
-- registry includes it
-- manifest host permission exists
-- required vs optional host permission category is justified
-- content script exists if content features are claimed
-- settings/UI expose it if monitoring is claimed
-- privacy docs disclose it
-- generated manifests match the claim
-- validation commands pass
+Do not mark a platform as supported until every piece matches. That includes its module, registry entry, manifest host permission, IPC allowlists, UI controls, privacy disclosures, generated manifests, and tests.
 
 Related docs:
 
-- [`09-content-scripts-and-platforms.md`](09-content-scripts-and-platforms.md)
-- [`05-module-boundaries.md`](05-module-boundaries.md)
+- [Content scripts and platforms](09-content-scripts-and-platforms.md)
+- [Module boundaries](05-module-boundaries.md)

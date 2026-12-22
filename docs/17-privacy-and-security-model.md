@@ -1,64 +1,71 @@
-# Privacy And Security Model
+# Privacy and security model
 
-This document complements [`../PRIVACY.md`](../PRIVACY.md) with architecture-focused privacy and security notes.
+This explanation describes the architectural privacy boundaries, security controls, and residual risks in Rasid as of 2026-12-22 for release `v1.3.1`. It complements [`../PRIVACY.md`](../PRIVACY.md).
 
-## Data Minimization
+## Why the extension minimizes stored and transmitted data
 
-Rasid stores only operational extension state needed for monitoring, notification, proposal drafting, tracking, UI settings, and exports.
+Rasid separates operational extension state from credentials and short-lived prompts. Persistent settings in `browser.storage.local` never keep a direct-mode API key, because `settings.aiApiKey` is wiped before persistence and written to `browser.storage.session` under `aiApiKeySecret`. Normal builds disable direct AI provider mode completely. That prevents Rasid from storing or sending user API keys unless a maintainer explicitly builds with `WXT_ENABLE_UNSAFE_DIRECT_AI=true`.
 
-Direct-mode API keys are session-scoped and omitted from persistent settings and backups.
+In ChatGPT bridge mode, Rasid never sends a prompt directly to an external API and never submits the ChatGPT form automatically. The user reviews and sends the prompt manually after approving the optional ChatGPT host permission.
 
-## Local Storage
+## Local storage categories
 
-Persistent local state can include:
+Persistent snapshot keys in `SNAPSHOT_KEYS` (`src/shared/storage/storage-keys.ts`) store:
 
-- settings and filters
-- prompt templates and proposal template
-- recent and seen job records
-- tracked projects
-- runtime SignalR and monitoring state
-- notification click payloads
-- queued autofill drafts
-- admin messages received from the backend, capped at 20 and outside backups
-- backup-exported state
+- `settings` and `notificationsEnabled`
+- `seenJobs`, `recentJobs`, and `stats`
+- `trackedProjects`
+- `prompts` and `proposalTemplate`
+- `runtime` (SignalR and monitoring status)
 
-Sensitive transient state:
+Other local storage keys handle language, transient workflows, and auxiliary data:
 
-- `pendingChatGptPrompt` is short-lived and cleared after use/failure/expiry.
-- `aiApiKeySecret` is session-scoped and cleared on backup import.
+- `language` stores the active `ar` or `en` choice and is included in backups alongside `SNAPSHOT_KEYS`.
+- `mostaql_pending_autofill`, `khamsat_pending_autofill`, and `nafezly_pending_autofill` hold queued autofill drafts and are included in backups.
+- `pendingChatGptPrompt` holds one short-lived ChatGPT prompt (maximum 20,000 characters, 5-minute TTL, validated `targetHost`), is excluded from backups, and is removed on backup import.
+- `adminMessages` stores up to 20 deduplicated backend broadcast messages, stays outside backups, and marks messages read when dismissed.
+- `notification:<notificationId>` and `download-cleanup:<downloadId>` track notification click targets and pending Blob URL revocations.
 
-## Network Destinations
+Session storage holds `aiApiKeySecret` only for the active browser session. Backup exports omit it, and backup imports clear it.
 
-| Destination             | Data                                                                                                                                  |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Mostaql/Khamsat/Nafezly | HTML `GET` requests, content-script DOM reads, and explicit Mostaql export attachment requests.                                       |
-| SignalR backend         | Connection receives job and admin-message payloads; current extension code does not send prompts or proposals as custom hub payloads. |
-| OpenAI/Gemini/Claude    | Unsafe direct-AI side-build prompt text and generation parameters after optional provider host permission.                            |
-| ChatGPT websites        | Bridge prompt inserted into page DOM for user review by an injected script after optional host permission.                            |
+## Network destinations
 
-## Security Controls
+The table below summarizes outbound traffic and why each destination receives data.
 
-- host permissions are explicit in `wxt.config.ts`
-- direct provider host permissions are emitted only for unsafe direct-AI side builds
-- runtime message payloads and senders are validated
-- ChatGPT bridge injection is routed through `openChatBridgePrompt` and `browser.scripting.executeScript`
-- offscreen RPC payloads/results are validated
-- AI context URLs are host-allowlisted
-- notification click URLs are normalized and host-allowlisted
-- ZIP remote URLs are HTTPS and platform-host allowlisted
-- ZIP generation has count and byte caps
-- prompt variables are wrapped as untrusted fields
-- provider errors avoid exposing raw prompts or keys
+| Destination                   | Data sent                                                                                                                     |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Mostaql, Khamsat, and Nafezly | Unauthenticated `GET` requests for polling feeds, content-script DOM reads, authenticated Mostaql bid tracking, and exports.  |
+| SignalR backend               | Opens `https://rasid.runasp.net/jobNotificationHub` to receive job batches and admin messages. Sends no prompts or proposals. |
+| OpenAI, Gemini, and Claude    | Direct AI provider mode side builds only. Sends rendered prompt JSON with a user-supplied session key after host approval.    |
+| ChatGPT hosts                 | Injected `/chatgpt-bridge.js` writes the prompt into the page DOM after optional host approval for manual user review.        |
+| Google Fonts                  | Popup and dashboard CSS load the Cairo font stylesheet from `https://fonts.googleapis.com/` with no extension storage data.   |
 
-## Residual Risks
+## Security controls
 
-- Browser storage is not encrypted by this repository.
-- Unsafe direct AI mode exposes the user-owned provider key to the selected provider request.
-- Content scripts necessarily read supported platform page DOM.
-- Marketplace selectors can drift and require maintenance.
-- The optional backend tree is not reviewed as part of the WebExtension release docs.
+Rasid enforces defense in depth across messaging, parsing, URL handling, storage, prompts, and exports.
+
+- **IPC sender authorization.** `src/app/background/background-message-bus.ts` checks `sender.id` and classifies senders into `extension`, `content`, or `untrusted`. Trusted HTTPS content scripts (`mostaql.com`, `khamsat.com`, `nafezly.com`, `chatgpt.com`, `chat.openai.com`) may invoke only `generateProposal`, `openChatBridgePrompt`, and `downloadZip`. Unrecognized senders receive `Untrusted message sender.` before payload dispatch.
+- **Offscreen RPC isolation.** The background message bus ignores `isOffscreenProtocolMessage()` envelopes synchronously, and `src/features/offscreen/manager.ts` validates task names, request IDs, payloads, and responses for every offscreen task.
+- **HTML sanitization.** `src/shared/dom/safe-html.ts` strips `<script>` tags (including unclosed tags, up to ten passes) before and after comment removal so comment markers in script strings cannot hide markup. Attribute scanning strips `on*` event handlers and blocks `javascript:`, `vbscript:`, and `data:text/html` values after decoding entities and removing ASCII control characters.
+- **ESLint DOM restrictions.** `eslint.config.mjs` blocks direct `innerHTML` or `outerHTML` assignment, `insertAdjacentHTML`, `eval`, and `Function` constructors in `src/**/*.ts`, `entrypoints/**/*.ts`, and `wxt.config.ts`.
+- **URL allowlists.** `normalizeSupportedPlatformUrl()`, `normalizeNotificationUrl()`, `isAllowedAiContextUrl()`, and `parseAllowedRemoteUrl()` enforce `https:` and allowlisted marketplace hosts. `normalizeAiChatUrl()` restricts ChatGPT bridge URLs to `https:` on `chatgpt.com` or `chat.openai.com` and strips credentials and fragments. `redactSignalRUrl()` accepts only `http:` or `https:` URLs and strips query strings, fragments, and credentials. `normalizePendingBridgePromptRecord()` validates stored bridge prompt `id`, timestamps, expiry, and `targetHost`. The popup admin banner checks `http:` or `https:` via `isSafeHttpUrl()`.
+- **Prototype pollution guards.** `src/shared/i18n/index.ts` and `src/features/proposals/prompt-template-registry.ts` use `Object.hasOwn()` for dynamic key lookups. Translation interpolation uses a callback replacer so `$` sequences stay literal.
+- **Prompt injection containment.** `renderPromptTemplate()` wraps every non-empty project variable in `[[BEGIN_UNTRUSTED_<FIELD>]]` and `[[END_UNTRUSTED_<FIELD>]]` markers, redacts spoofed markers inside input values, and omits attachment URLs.
+- **ZIP export bounds.** `src/features/downloads/zip-downloads.ts` caps exports at 80 entries, 10 MiB per file, and 50 MiB total archive bytes using streaming byte counting. It enforces a 15-second fetch timeout, re-validates `response.url` after redirects, and replaces dot-only or Windows reserved filenames with `rasid-export.zip`.
+- **Serialized storage writes.** `src/shared/storage/extension-storage.ts` queues concurrent `ingestJobs`, `rememberJobsWithoutStats`, `mergeRecentJobs`, and `touchLastCheck` writes through `ingestQueue`, and `src/shared/storage/modules/runtime-storage.ts` queues `patchRuntimeState` and `setSignalRState` writes through `writeQueue`.
+- **Redacted provider errors.** `AiProviderError` and `formatAiProviderError()` return categorized status and identifiers without logging API keys or prompt text. Direct provider fetches keep their 45-second `AbortController` timeout active through response body reads.
+
+## Residual risks
+
+These risks remain by design or because of browser platform constraints:
+
+- Browser extension storage is not encrypted by Rasid.
+- Direct AI provider mode exposes the user's API key to outbound browser requests inside side builds.
+- Marketplace content scripts must read page DOM from supported hosts to extract project context and mount panels.
+- Popup admin-message links allow `http:` as well as `https:` URLs in the banner anchor, though notification clicks still restrict URLs to allowlisted `https:` marketplace hosts.
+- Marketplace HTML structure can change and break selectors until maintainers update the affected adapter.
 
 Related docs:
 
-- [`12-browser-permissions-and-privacy.md`](12-browser-permissions-and-privacy.md)
-- [`10-ai-proposals-and-chatgpt-bridge.md`](10-ai-proposals-and-chatgpt-bridge.md)
+- [Browser permissions and privacy](12-browser-permissions-and-privacy.md)
+- [AI proposals and ChatGPT bridge](10-ai-proposals-and-chatgpt-bridge.md)
