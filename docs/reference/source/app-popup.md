@@ -1,83 +1,83 @@
-# Source Reference: App Popup
+# Source reference: app popup
 
-Runtime context: extension action popup.
+This snapshot reflects commit `c6bc9ec` and package version `1.3.1` as of `2026-12-22`.
+
+All modules in this document run in the extension action popup.
 
 ## `src/app/popup/index.ts`
 
-Purpose: popup controller for stats, manual checks, notifications toggle, source diagnostics, admin-message banner, and dashboard open action.
+This module controls popup statistics, manual scans, the notifications toggle, source diagnostics, the admin message banner, language switching, and opening the dashboard.
 
-Key imports:
+This module imports these assets and helpers.
 
-- popup CSS
-- background message request helpers
-- monitoring repository type
-- admin message storage type
+- Styles `../../shared/dom/icon-shim.css` and `./popup.css` are imported directly.
+- Background helpers `requestCheckNow` and `requestDebugFetch` send runtime commands.
+- Localization helpers include `t`, `getLanguage`, `setLanguage`, `getDirection`, `formatDate`, and `AppLanguage`.
+- Types include `MonitoringRepository`, `AdminMessage`, and `PopupDependencies`, which requires `monitoringRepository` and `adminMessages` with optional `language`.
 
-Constants:
+### Constants
 
-- `POPUP_REFRESH_INTERVAL_MS = 30_000`
+- `POPUP_REFRESH_INTERVAL_MS = 30_000`.
 
-Types:
+### Functions
 
-- `PopupDependencies`
+| Function                                     | Purpose                                                                | Inputs                          | Outputs             | Side effects, errors, and security                                                                |
+| -------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------- |
+| `getElement(id)`                             | Looks up a typed element by ID on `document`.                          | element ID                      | element or `null`   | DOM helper.                                                                                       |
+| `createIcon(iconClass)`                      | Creates an icon element with class `fas <iconClass>`.                  | icon class                      | `HTMLElement`       | DOM helper.                                                                                       |
+| `setButtonContent(button, iconClass, label)` | Updates a button icon and label while keeping any inner `span[id]`.    | button, icon class, label       | `void`              | Preserves span IDs so later translation calls keep matching button label nodes.                   |
+| `formatLastCheck(lastCheckValue)`            | Formats the last check timestamp using localized relative labels.      | string, `null`, or `undefined`  | string              | Uses `t('popup.last_check_*')` and `formatDate()`. Falls back when missing or invalid.            |
+| `updateToggleUi(button, isEnabled)`          | Updates notification toggle styling, icon, and text.                   | button, boolean                 | `void`              | Uses `secondary` with `fa-bell` when enabled and `toggle-off` with `fa-bell-slash` when disabled. |
+| `applyPopupTranslations(root)`               | Sets `lang`, `dir`, text labels, and `aria-label` attributes.          | optional `Document`             | `void`              | Translates popup header, banner, stats, action buttons, footer links, and section labels.         |
+| `showPopupStatus(tone, message)`             | Shows a status message in `#connectionReport`.                         | tone, message string            | `void`              | Sets tone class and updates text content.                                                         |
+| `hidePopupStatus()`                          | Clears and hides `#connectionReport`.                                  | none                            | `void`              | Resets class to `connection-report hidden`.                                                       |
+| `isSafeHttpUrl(value)`                       | Checks that a URL uses `http:` or `https:`.                            | URL string                      | boolean             | Guards `adminMessageLink.href` against unsafe schemes.                                            |
+| `renderAdminMessageBanner(messages)`         | Displays the latest unread admin broadcast and unread count badge.     | `AdminMessage[]`                | `void`              | Hides banner if no unread messages exist. Shows link only when `isSafeHttpUrl()` passes.          |
+| `loadStats(deps)`                            | Reads monitoring overview and updates counters and last check text.    | `PopupDependencies`             | `Promise<void>`     | Writes `lastCheck`, `todayCount`, and `totalSeen` from `overview.seenJobsCount`.                  |
+| `syncNotificationToggle(deps)`               | Syncs `#toggleNotificationsBtn` with stored state.                     | `PopupDependencies`             | `Promise<void>`     | Reads `monitoringRepository.getNotificationsEnabled()`.                                           |
+| `createPopupController(deps)`                | Builds the popup controller with `init` and `destroy`.                 | `PopupDependencies`             | `{ init, destroy }` | Handles buttons, language toggle, 30,000 ms refresh timer, and storage change listener.           |
+| `init()` inner                               | Loads stored language, applies translations, binds, and starts timers. | none                            | `Promise<void>`     | Listens on `browser.storage.onChanged` or `local.onChanged` to refresh unread admin messages.     |
+| `destroy()` inner                            | Clears the refresh interval and removes the storage listener.          | none                            | `void`              | Called on `pagehide` and `beforeunload`.                                                          |
+| `bootstrapPopup(root, deps)`                 | Creates and starts the popup controller with unload cleanup.           | optional document, dependencies | `void`              | Registers once-only `pagehide` and `beforeunload` listeners calling `controller.destroy()`.       |
 
-Functions:
+### Runtime messages and storage calls
 
-| Function                                     | Purpose                                      | Inputs                          | Outputs                           | Side effects, errors, security                                                     |
-| -------------------------------------------- | -------------------------------------------- | ------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------- |
-| `getElement(id)`                             | Reads an element by ID from document.        | element ID                      | element or `null`                 | DOM helper.                                                                        |
-| `createIcon(iconClass)`                      | Creates Font Awesome-style icon element.     | icon class                      | element                           | DOM helper.                                                                        |
-| `setButtonContent(button, iconClass, label)` | Replaces button content with icon and label. | button, icon class, label       | `void`                            | Text and DOM update.                                                               |
-| `formatLastCheck(lastCheckValue)`            | Formats last check time in Arabic.           | date string/null/undefined      | string                            | Returns fallback when missing/invalid.                                             |
-| `updateToggleUi(button, isEnabled)`          | Updates notification toggle button state.    | button, boolean                 | `void`                            | Sets text and active class.                                                        |
-| `showPopupStatus(tone, message)`             | Shows connection/status report.              | tone, message                   | `void`                            | Updates live status region.                                                        |
-| `hidePopupStatus()`                          | Hides status report.                         | none                            | `void`                            | DOM class update.                                                                  |
-| `renderAdminMessageBanner(messages)`         | Renders latest unread backend admin message. | admin message array             | `void`                            | Shows optional link, unread count badge, and banner visibility.                    |
-| `loadStats(deps)`                            | Loads monitoring overview into popup.        | monitoring repository           | `Promise<void>`                   | Reads storage through repository, updates counters and last check.                 |
-| `syncNotificationToggle(deps)`               | Syncs notification toggle UI from storage.   | monitoring repository           | `Promise<void>`                   | Reads notification state.                                                          |
-| `loadAdminMessages()` inner                  | Reads admin messages and renders banner.     | none                            | `Promise<void>`                   | Catches storage errors and logs warning.                                           |
-| `dismissAdminMessages()` inner               | Marks admin messages read and hides banner.  | none                            | `Promise<void>`                   | Calls `markAdminMessagesRead()`.                                                   |
-| `createPopupController(deps)`                | Creates popup controller.                    | monitoring/admin deps           | controller with `init`, `destroy` | Binds buttons, refresh interval, storage listener, and async states.               |
-| `init()` inner                               | Initializes popup.                           | none                            | `Promise<void>`                   | Loads stats, syncs toggle, loads admin messages, starts interval, binds listeners. |
-| `destroy()` inner                            | Cleans refresh timer and storage listener.   | none                            | `void`                            | Cleanup on popup unload.                                                           |
-| `bootstrapPopup(root, deps)`                 | Creates and initializes popup controller.    | optional document, dependencies | `void`                            | Logs initialization errors and destroys on page unload.                            |
+The popup sends these background messages.
 
-Background messages used:
+- `requestCheckNow()` triggers a manual scan, adds `is-loading` while running, reloads stats, and reports failure or success.
+- `requestDebugFetch()` probes enabled platforms and reports byte length or errors in `#connectionReport`.
 
-- `requestCheckNow()`
-- `requestDebugFetch()`
+The popup calls these repository and storage methods.
 
-Repository methods used:
+- `monitoringRepository.getOverview()`.
+- `monitoringRepository.getNotificationsEnabled()`.
+- `monitoringRepository.setNotificationsEnabled(newState)`.
+- `adminMessages.getAdminMessages()`.
+- `adminMessages.markAdminMessagesRead()`.
+- Optional `language.getLanguage()` and `language.setLanguage(nextLang)`.
 
-- `monitoringRepository.getOverview()`
-- `monitoringRepository.getNotificationsEnabled()`
-- `monitoringRepository.setNotificationsEnabled()`
-- `adminMessages.getAdminMessages()`
-- `adminMessages.markAdminMessagesRead()`
+The popup uses these browser APIs.
 
-Browser/extension APIs:
+- `browser.tabs.create({ url: browser.runtime.getURL('/dashboard.html') })` opens the dashboard.
+- `browser.storage.onChanged` (with fallback to `browser.storage.local.onChanged`) refreshes the admin message banner when `areaName` is absent or `'local'` and `adminMessages` changed.
 
-- `browser.tabs.create({ url: browser.runtime.getURL("/dashboard.html") })` opens the dashboard.
-- `browser.storage.local.onChanged` refreshes the admin-message banner while the popup is open.
+### Failure behavior
 
-Failure behavior:
-
-- async actions disable their button while pending
-- errors are shown in `connectionReport`
-- stats load failures are caught and shown as fallback status
+- Async action buttons set `disabled` and `aria-busy="true"` while requests are pending.
+- Failed notification toggles attempt to resync button state from storage.
+- Failed stats refresh or admin message reads log warnings without breaking other popup controls.
 
 ## `src/app/popup/popup.css`
 
-Purpose: popup layout and visual styling.
+This stylesheet styles the dark monochrome popup shell (`376px` wide, `520px` minimum height, `600px` maximum height). It defines these layout rules:
 
-Runtime role:
+- Imports the Cairo Google Font stylesheet on line 1.
+- Styles the header, `.lang-toggle-btn`, admin message banner, 2-column stats panel, status indicator, action buttons, and `#connectionReport`.
+- Mirrors directional icon classes under `[dir='ltr']`.
+- Renders `.popup-footer` as a 3-column CSS grid (`grid-template-columns: repeat(3, 1fr)`).
+- Applies reduced-motion overrides under `@media (prefers-reduced-motion: reduce)`.
 
-- styles Arabic RTL popup shell
-- controls stats panel, status indicator, buttons, connection report, footer links
+These documents cover related UI and background details.
 
-No functions.
-
-Related docs:
-
-- [`../../11-ui-popup-dashboard.md`](../../11-ui-popup-dashboard.md)
-- [`app-background.md`](app-background.md)
+- [Popup and dashboard UI](../../11-ui-popup-dashboard.md)
+- [App background reference](app-background.md)

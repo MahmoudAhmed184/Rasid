@@ -1,259 +1,279 @@
-# Folder Structure Reference
+# Folder structure reference
 
-This reference documents meaningful folders in the current repository.
+This snapshot reflects commit `c6bc9ec`, package version `1.3.1`, and `429` tracked files as of `2026-12-22`.
 
-## Root
+This reference lists the tracked folders and root files in the Rasid repository.
 
-| Path                            | Purpose                                                            | Runtime role               | Release relevance                                | Do not place here                            |
-| ------------------------------- | ------------------------------------------------------------------ | -------------------------- | ------------------------------------------------ | -------------------------------------------- |
-| `package.json`                  | npm metadata, scripts, dependencies, Node engine.                  | Build/test tooling.        | Source of truth for commands.                    | Undocumented scripts or dependencies.        |
-| `package-lock.json`             | Locked npm dependency graph.                                       | Install reproducibility.   | Required for `npm ci`.                           | Manual edits outside npm.                    |
-| `global.json`                   | .NET SDK pin for optional backend work.                            | Backend toolchain.         | Required by server CI and local backend builds.  | Runtime app settings or secrets.             |
-| `wxt.config.ts`                 | WXT config and manifest generation.                                | Build-time manifest owner. | Permissions, host permissions, browser settings. | Runtime business logic.                      |
-| `tsconfig.json`                 | TypeScript config extending `.wxt/tsconfig.json`.                  | Typechecking.              | Release gate through `typecheck`/`lint:ts`.      | Generated output includes.                   |
-| `eslint.config.mjs`             | ESLint flat config for JS/MJS and ignore list.                     | Static checks.             | Release gate through `npm run lint`.             | TypeScript rule claims not backed by config. |
-| `.github/`                      | Contribution guide, issue forms, PR template, and security policy. | Repository process.        | Maintainer/review process.                       | Runtime docs.                                |
-| `.gitignore`, `.prettierignore` | Generated/local artifact exclusion.                                | Tooling hygiene.           | Source-package cleanliness.                      | Private secrets.                             |
+## Regenerating tree counts
+
+Run these commands from the repository root to reproduce the tracked file list and counts:
+
+```bash
+git rev-parse --short HEAD
+git ls-files | sort
+git ls-files | wc -l
+git ls-files | awk -F/ '{if(NF==1) print "(root)"; else print $1}' | sort | uniq -c | sort -k2
+git ls-files src/ entrypoints/ tests/ server/ | awk -F/ '{if(NF>=2) print $1"/"$2}' | sort | uniq -c | sort -k2
+```
+
+## Top-level summary
+
+| Path           | Tracked files | Role                                                    |
+| -------------- | ------------- | ------------------------------------------------------- |
+| `(root)`       | 18            | Manifest config, package metadata, lint, test, and docs |
+| `.github/`     | 8             | Contribution docs, issue forms, and CI workflows        |
+| `design/`      | 2             | Source icon artwork                                     |
+| `docs/`        | 36            | Architecture guides and source references               |
+| `entrypoints/` | 14            | WXT entrypoints for Chrome and Firefox                  |
+| `public/`      | 6             | Packaged icons and platform logos                       |
+| `scripts/`     | 3             | Release ZIP, evidence, and changelog scripts            |
+| `server/`      | 70            | Optional ASP.NET Core SignalR backend                   |
+| `src/`         | 137           | Extension TypeScript modules and CSS                    |
+| `tests/`       | 135           | Vitest, Playwright, fixture, and support files          |
+
+## Root files
+
+The repository root holds 18 tracked files:
+
+| Path                   | Purpose                                                          | Runtime role                  | Release relevance                                  |
+| ---------------------- | ---------------------------------------------------------------- | ----------------------------- | -------------------------------------------------- |
+| `AGENTS.md`            | Contributor and agent repository rules                           | Tooling guidance              | None                                               |
+| `CHANGELOG.md`         | Release history parsed by `scripts/release-notes.mjs`            | Documentation                 | Source for release notes                           |
+| `.editorconfig`        | Encoding, line ending, and indentation rules                     | Editor and style config       | Keeps diffs aligned with Prettier                  |
+| `eslint.config.mjs`    | ESLint flat config and ignore rules                              | Static checks                 | Release gate through `npm run lint`                |
+| `.gitignore`           | Excludes build, test, and local secret files                     | Repository hygiene            | Keeps generated files out of git                   |
+| `global.json`          | Pins .NET SDK `10.0.404` and `Microsoft.Testing.Platform` runner | Backend toolchain             | Required by backend CI and local backend builds    |
+| `LICENSE`              | Repository license                                               | Legal metadata                | Included in release package                        |
+| `package.json`         | Package version `1.3.1`, scripts, dependencies, and Node engine  | Build and test tooling        | Source of truth for version and commands           |
+| `package-lock.json`    | Locked npm dependency graph                                      | Install reproducibility       | Required for `npm ci`                              |
+| `playwright.config.ts` | Playwright configuration for Chromium and Firefox projects       | Browser end-to-end testing    | Release gate through end-to-end scripts            |
+| `.prettierignore`      | Prettier ignore patterns                                         | Formatting config             | Release gate through `npm run format:check`        |
+| `.prettierrc.json`     | Prettier formatting rules with 4-space tabs and single quotes    | Formatting config             | Release gate through `npm run format:check`        |
+| `PRIVACY.md`           | Extension privacy disclosure                                     | Documentation                 | Store review documentation                         |
+| `README.md`            | Project overview and setup instructions                          | Documentation                 | Repository entry page                              |
+| `tsconfig.json`        | TypeScript config extending `.wxt/tsconfig.json`                 | Typechecking                  | Release gate through `typecheck` and `lint:ts`     |
+| `tsconfig.test.json`   | Shared TypeScript config for test compilation                    | Test typechecking             | Supports `tests/tsconfig.json`                     |
+| `vitest.config.ts`     | Vitest unit and integration configuration                        | Test runner                   | Release gate through `npm test`                    |
+| `wxt.config.ts`        | WXT config, manifest builder, and SignalR Vite plugin            | Build-time manifest generator | Owns permissions, host permissions, and ZIP layout |
+
+Do not place secrets, generated output, or runtime business logic in root configuration files.
 
 ## `entrypoints/`
 
-Purpose: WXT-facing entrypoints.
+The `entrypoints/` directory contains 14 tracked files. Keep entrypoints thin, import page CSS, and delegate behavior to `src/app/`.
 
-Ownership:
+| Path                                    | Purpose                                                | Runtime role                                |
+| --------------------------------------- | ------------------------------------------------------ | ------------------------------------------- |
+| `entrypoints/background.ts`             | WXT module background entrypoint                       | Background service worker or script         |
+| `entrypoints/chatgpt-bridge.ts`         | WXT unlisted script for ChatGPT prompt injection       | Injected after optional permission approval |
+| `entrypoints/dashboard/index.html`      | Arabic RTL dashboard and options shell                 | Extension options tab                       |
+| `entrypoints/dashboard/main.ts`         | Dashboard mount script                                 | Calls `bootstrapDashboard()`                |
+| `entrypoints/khamsat.content/index.ts`  | Khamsat content script entrypoint                      | Runs at `document_idle`                     |
+| `entrypoints/khamsat.content/style.css` | Khamsat injected panel and RTL or LTR styles           | Content script stylesheet                   |
+| `entrypoints/mostaql.content/index.ts`  | Mostaql content script entrypoint                      | Runs at `document_idle`                     |
+| `entrypoints/mostaql.content/style.css` | Mostaql injected modal, toast, and sidebar styles      | Content script stylesheet                   |
+| `entrypoints/nafezly.content/index.ts`  | Nafezly content script entrypoint                      | Runs at `document_idle`                     |
+| `entrypoints/nafezly.content/style.css` | Nafezly injected panel and RTL or LTR styles           | Content script stylesheet                   |
+| `entrypoints/offscreen/index.html`      | Chrome-only offscreen document with `wxt.include` meta | Excluded from Firefox builds by WXT hook    |
+| `entrypoints/offscreen/main.ts`         | Starts the offscreen RPC listener                      | Calls `initOffscreen()`                     |
+| `entrypoints/popup/index.html`          | Arabic RTL extension action popup shell                | Extension action popup                      |
+| `entrypoints/popup/main.ts`             | Popup mount script                                     | Calls `bootstrapPopup()`                    |
 
-- keep entrypoints thin
-- import CSS needed by content/extension pages
-- delegate to `src/app/**`
-- define WXT background/content-script metadata
+Do not place storage normalizers, direct AI provider implementations, or platform DOM parsers inside `entrypoints/`.
 
-Important files:
+## `src/`
 
-- `background.ts`
-- `chatgpt-bridge.ts`
-- `mostaql.content/`
-- `khamsat.content/`
-- `nafezly.content/`
-- `popup/`
-- `dashboard/`
-- `offscreen/`
+The `src/` directory contains 137 tracked files split across five layers.
 
-Runtime role:
+### `src/app/`
 
-- generated manifest background, popup, dashboard/options page, marketplace content scripts, unlisted ChatGPT bridge script, and Chrome offscreen page.
+`src/app/` contains 22 tracked files for application composition and UI bootstraps.
 
-Do not place:
+| Path                                                | Purpose                                                           |
+| --------------------------------------------------- | ----------------------------------------------------------------- |
+| `src/app/background/background-message-bus.ts`      | Sender authorization and `browser.runtime.onMessage` listener     |
+| `src/app/background/background-messages.ts`         | Typed background message contracts, validators, and callers       |
+| `src/app/background/background-runtime-handlers.ts` | Action handler implementations for background tasks               |
+| `src/app/background/create-background-services.ts`  | Background composition root and ingestion queues                  |
+| `src/app/chatgpt-bridge/index.ts`                   | ChatGPT DOM input lookup, prompt insertion, and stability watcher |
+| `src/app/content/bootstrapPlatformAutofill.ts`      | Queued autofill polling, mutation watching, and re-arming         |
+| `src/app/content/bootstrapPlatformContent.ts`       | Route polling, deferred retries, and UI contribution mounting     |
+| `src/app/content/createPlatformContentServices.ts`  | Adapter from repositories and messages to content services        |
+| `src/app/dashboard/bid-tracker.ts`                  | Mostaql bid tracker panel and live countdowns                     |
+| `src/app/dashboard/connection.ts`                   | Dashboard connection status indicator controller                  |
+| `src/app/dashboard/dashboard-bids.css`              | Bid tracker cards, timeline, and countdown styles                 |
+| `src/app/dashboard/dashboard.css`                   | Main dashboard layout, RTL or LTR rules, and modal styles         |
+| `src/app/dashboard/i18n.ts`                         | Applies Arabic and English translations across dashboard DOM      |
+| `src/app/dashboard/index.ts`                        | Dashboard composition root and language switcher                  |
+| `src/app/dashboard/projects.ts`                     | Overview tracked projects list and quick autofill launcher        |
+| `src/app/dashboard/prompts.ts`                      | Prompt card list and accessible prompt editor modal               |
+| `src/app/dashboard/settings.ts`                     | Settings form, validation, permissions, diagnostics, and backup   |
+| `src/app/dashboard/tabs.ts`                         | Accessible tab bar controller with RTL and LTR arrow keys         |
+| `src/app/offscreen/bootstrap-offscreen.ts`          | Chrome offscreen RPC listener bootstrap                           |
+| `src/app/popup/index.ts`                            | Popup controller, admin banner, diagnostics, and i18n             |
+| `src/app/popup/popup.css`                           | Popup monochrome layout, 3-column footer grid, and RTL or LTR CSS |
+| `src/app/repositories/browser-repositories.ts`      | Scoped repository factories for pages, popup, content, and bridge |
 
-- storage normalizers
-- AI provider implementations
-- platform parsing rules beyond selecting adapter matches
+Do not place platform selectors, AI provider endpoint details, or storage schema definitions in `src/app/`.
 
-## `src/app/`
+### `src/entities/`
 
-Purpose: application composition and UI/content bootstraps.
+`src/entities/` contains 18 tracked files for domain types, constants, and pure helpers.
 
-Subfolders:
+| Path                                   | Purpose                                                           |
+| -------------------------------------- | ----------------------------------------------------------------- |
+| `src/entities/ai/chat-url.ts`          | ChatGPT bridge URL allowlist and normalization                    |
+| `src/entities/ai/model.ts`             | `AiProviderId` and `AiRequestContext` types                       |
+| `src/entities/ai/prompt.ts`            | `AI_PROMPT_VARIABLES` list and prompt types                       |
+| `src/entities/ai/provider-adapter.ts`  | Provider adapter contracts and `AiProviderError`                  |
+| `src/entities/ai/provider-registry.ts` | Registry factory for OpenAI, Gemini, and Claude adapters          |
+| `src/entities/ai/providers/claude.ts`  | Anthropic Messages API adapter                                    |
+| `src/entities/ai/providers/gemini.ts`  | Google Gemini `generateContent` adapter                           |
+| `src/entities/ai/providers/openai.ts`  | OpenAI Responses API adapter                                      |
+| `src/entities/ai/providers/shared.ts`  | Timeouts, body-read abort handling, and output extractors         |
+| `src/entities/job/identity.ts`         | Qualified `platform:id` key helpers for jobs and projects         |
+| `src/entities/job/model.ts`            | `JobCategory`, `ProjectAttachment`, `JobRecord`, `TrackedProject` |
+| `src/entities/monitoring/model.ts`     | `ExtensionStats` model                                            |
+| `src/entities/platform/model.ts`       | Platform IDs, display names, URL normalization, and drafts        |
+| `src/entities/platform/url.ts`         | Generic hostname allowlist and URL resolution helper              |
+| `src/entities/prompt/model.ts`         | `PromptTemplate` model                                            |
+| `src/entities/runtime/model.ts`        | SignalR state union and `RuntimeState` model                      |
+| `src/entities/runtime/signalr.ts`      | Default SignalR URL and URL redaction helper                      |
+| `src/entities/settings/model.ts`       | Settings model, platform defaults, and polling clamps             |
 
-| Path                      | Purpose                                                         | Runtime role                       |
-| ------------------------- | --------------------------------------------------------------- | ---------------------------------- |
-| `src/app/background/`     | Background app composition, message bus, message handlers.      | Background service worker/script.  |
-| `src/app/chatgpt-bridge/` | ChatGPT prompt injection app.                                   | Bridge content script.             |
-| `src/app/content/`        | Shared platform content bootstrap/autofill/service composition. | Platform content scripts.          |
-| `src/app/dashboard/`      | Dashboard controllers and CSS.                                  | Extension options/dashboard page.  |
-| `src/app/offscreen/`      | Chrome offscreen document bootstrap.                            | Chrome offscreen document.         |
-| `src/app/popup/`          | Popup controller and CSS.                                       | Extension action popup.            |
-| `src/app/repositories/`   | Repository composition for extension pages and content scripts. | Browser storage access boundaries. |
+Do not place browser API calls, DOM selectors, or feature orchestration in `src/entities/`.
 
-Do not place:
+### `src/features/`
 
-- platform selectors
-- provider endpoint details
-- storage schema definitions
+`src/features/` contains 31 tracked files organized by use case.
 
-## `src/entities/`
+| Subfolder                     | Files | Purpose                                                                 |
+| ----------------------------- | ----- | ----------------------------------------------------------------------- |
+| `src/features/backup/`        | 1     | Backup export and import repository                                     |
+| `src/features/downloads/`     | 2     | ZIP object URL creation and download cleanup service                    |
+| `src/features/monitoring/`    | 8     | HTML fetching, polling cycle, realtime batching, filters, repositories  |
+| `src/features/notifications/` | 2     | Browser notifications and notification audio playback                   |
+| `src/features/offscreen/`     | 2     | Offscreen protocol manager and local or document task handlers          |
+| `src/features/proposals/`     | 11    | Prompt and proposal repositories, templates, bridge, and direct runners |
+| `src/features/realtime/`      | 4     | SignalR constants, reducer, effects, and manager                        |
+| `src/features/settings/`      | 1     | Settings repository wrapper                                             |
 
-Purpose: shared domain models, constants, and small pure helpers.
+### `src/platforms/`
 
-Subfolders:
+`src/platforms/` contains 36 tracked files for marketplace adapters, parsers, and content UI.
 
-| Path                       | Purpose                                                                    |
-| -------------------------- | -------------------------------------------------------------------------- |
-| `src/entities/ai/`         | AI provider IDs, request contracts, provider adapters, prompt URL helpers. |
-| `src/entities/job/`        | Job and tracked project models plus identity helpers.                      |
-| `src/entities/monitoring/` | Monitoring stats model.                                                    |
-| `src/entities/platform/`   | Platform IDs, display names, URL helpers, autofill draft model.            |
-| `src/entities/prompt/`     | Prompt template model.                                                     |
-| `src/entities/runtime/`    | Runtime and SignalR state models.                                          |
-| `src/entities/settings/`   | Settings model, supported platform defaults, polling clamps.               |
+| Path                                      | Files | Purpose                                                                     |
+| ----------------------------------------- | ----- | --------------------------------------------------------------------------- |
+| `src/platforms/contracts.ts`              | 1     | Shared adapter, monitoring, page, and content service interfaces            |
+| `src/platforms/monitoring-html-parser.ts` | 1     | Offscreen and local HTML parser bridge                                      |
+| `src/platforms/platform-ids.ts`           | 1     | Re-export of platform ID and URL helpers from `src/entities/platform/model` |
+| `src/platforms/registry.ts`               | 1     | Registered monitoring adapter list                                          |
+| `src/platforms/khamsat/`                  | 8     | Khamsat adapter, feeds, selectors, parser, monitoring, and project panel    |
+| `src/platforms/mostaql/`                  | 15    | Mostaql adapter, bid tracker, feeds, parser, export, profile, and sidebar   |
+| `src/platforms/nafezly/`                  | 9     | Nafezly adapter, feeds, selectors, parser, autofill, and project panel      |
 
-Runtime role: imported by features, platforms, shared storage, and app modules.
+Do not place unsupported platform code or cross-platform storage modules in `src/platforms/`.
 
-Do not place:
+### `src/shared/`
 
-- browser API calls
-- DOM selectors
-- feature orchestration
+`src/shared/` contains 30 tracked files for shared infrastructure helpers.
 
-## `src/features/`
+| Subfolder             | Files | Purpose                                                                |
+| --------------------- | ----- | ---------------------------------------------------------------------- |
+| `src/shared/browser/` | 2     | Storage clients, session restriction, and optional host permissions    |
+| `src/shared/dom/`     | 4     | Form events, HTML fragment queries, icon shim CSS, and safe HTML tools |
+| `src/shared/i18n/`    | 4     | Arabic (`ar.ts`) and English (`en.ts`) dictionaries, types, and `t()`  |
+| `src/shared/network/` | 2     | Anti-bot challenge page detection and async delay helper               |
+| `src/shared/parsing/` | 3     | Arabic date, duration, and budget or hiring-rate parsers               |
+| `src/shared/storage/` | 15    | Storage facade, schema, keys, snapshot normalization, and 11 modules   |
 
-Purpose: use-case behavior.
+The 11 storage modules in `src/shared/storage/modules/` cover admin messages, AI secrets, download cleanups, jobs, monitoring, notification payloads, prompts, proposal state, runtime state, settings, and tracking.
 
-Subfolders:
+## `public/` and `design/`
 
-| Path             | Purpose                                                                     | Runtime role                                 |
-| ---------------- | --------------------------------------------------------------------------- | -------------------------------------------- |
-| `backup/`        | Backup export/import repository.                                            | Dashboard backup workflow.                   |
-| `downloads/`     | ZIP generation and download cleanup.                                        | Background/offscreen download flow.          |
-| `monitoring/`    | Polling, fetching, filters, batch publication, tracking repositories.       | Background monitoring and UI repositories.   |
-| `notifications/` | Browser notification and audio services.                                    | Background notifications/offscreen audio.    |
-| `offscreen/`     | Shared offscreen/local task protocol.                                       | Background and Chrome offscreen.             |
-| `proposals/`     | Prompt repositories, template rendering, direct/bridge proposal generation. | Background/content/dashboard proposal flows. |
-| `realtime/`      | SignalR state machine, effects, manager, constants.                         | Background realtime and fallback.            |
-| `settings/`      | Settings repository wrapper.                                                | Dashboard settings.                          |
-
-Do not place:
-
-- platform-specific DOM extraction unless the feature is platform-owned
-- WXT entrypoint definitions
-
-## `src/platforms/`
-
-Purpose: platform-specific runtime behavior.
-
-Subfolders:
-
-| Path                                      | Purpose                                                                                | Runtime role                       |
-| ----------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------- |
-| `src/platforms/mostaql/`                  | Mostaql adapter, feeds, selectors, parsers, bid tracker, content UI/export/autofill.   | Monitoring and content scripts.    |
-| `src/platforms/khamsat/`                  | Khamsat adapter, feed, selectors, parser, project panel, content extraction.           | Monitoring and content scripts.    |
-| `src/platforms/nafezly/`                  | Nafezly adapter, feed, selectors, parser, project panel, autofill, content extraction. | Monitoring and content scripts.    |
-| `src/platforms/registry.ts`               | Registered platform modules.                                                           | Background monitoring composition. |
-| `src/platforms/contracts.ts`              | Platform adapter and content service contracts.                                        | Shared platform/app boundary.      |
-| `src/platforms/monitoring-html-parser.ts` | Offscreen/local parser bridge.                                                         | Background monitoring.             |
-
-Do not place:
-
-- unsupported platform code in the shipped release surface
-- cross-platform storage modules
-
-## `src/shared/`
-
-Purpose: generic infrastructure utilities.
-
-Subfolders:
-
-| Path                  | Purpose                                                         |
-| --------------------- | --------------------------------------------------------------- |
-| `src/shared/browser/` | Browser storage clients and session-storage access restriction. |
-| `src/shared/dom/`     | Form event helpers, HTML fragment querying, icon CSS shim.      |
-| `src/shared/network/` | Challenge-page detection.                                       |
-| `src/shared/parsing/` | Arabic date, duration, and numeric parsing.                     |
-| `src/shared/storage/` | Storage schema, keys, snapshot normalization, storage modules.  |
-
-Do not place:
-
-- Mostaql/Khamsat/Nafezly selectors
-- AI provider endpoint logic
-- background app composition
-
-## `public/`
-
-Purpose: static assets copied into extension builds.
-
-Current files:
+The `public/` directory holds 6 static files copied into extension builds. The `design/` directory holds 2 source artwork files that are not packaged into builds.
 
 - `public/icons/icon16.png`
 - `public/icons/icon48.png`
 - `public/icons/icon128.png`
-- `public/platforms/Mostql.png`
 - `public/platforms/Khamsat.png`
+- `public/platforms/Mostql.png`
 - `public/platforms/Nafezly.png`
+- `design/icons/6009084e-662d-4bb2-b27d-95a0c6c89c24.png`
+- `design/icons/Chrome Radar R Emblem.png`
 
-Runtime role: manifest icons, popup/dashboard icons, fallback notification icon, and per-platform notification icons.
+Do not place remote code, secrets, or generated build archives in `public/`.
 
-Do not place:
+## `scripts/` and `.github/`
 
-- remote code
-- secrets
-- large generated artifacts
+The `scripts/` directory contains 3 release helper scripts.
 
-## `.github/`
+- `scripts/release-evidence.mjs` generates release verification evidence metadata from build outputs.
+- `scripts/release-notes.mjs` extracts a version section from `CHANGELOG.md`.
+- `scripts/release-zip.mjs` runs `wxt zip` for Chrome and Firefox and moves versioned archives into `.output/`.
 
-Purpose: repository contribution process.
-
-Important files:
+The `.github/` directory contains 8 tracked files.
 
 - `.github/CONTRIBUTING.md`
 - `.github/PULL_REQUEST_TEMPLATE.md`
-- `.github/workflows/server-dotnet.yml`
-- `.github/ISSUE_TEMPLATE/bug_report.yml`
-- `.github/ISSUE_TEMPLATE/feature_request.yml`
-- `.github/ISSUE_TEMPLATE/config.yml`
 - `.github/SECURITY.md`
-
-Release relevance: prompts contributors to call out permissions, browser behavior, tests, and documentation updates.
+- `.github/ISSUE_TEMPLATE/bug_report.yml`
+- `.github/ISSUE_TEMPLATE/config.yml`
+- `.github/ISSUE_TEMPLATE/feature_request.yml`
+- `.github/workflows/extension-release.yml`
+- `.github/workflows/server-dotnet.yml`
 
 ## `docs/`
 
-Purpose: project documentation.
+`docs/` contains 36 tracked markdown files:
 
-Subfolders:
-
-| Path                     | Purpose                                  |
-| ------------------------ | ---------------------------------------- |
-| `docs/reference/`        | Folder/source/function references.       |
-| `docs/reference/source/` | Source-area file and function reference. |
-
-Do not place:
-
-- generated build output
-- private credentials
+- `docs/README.md` and 20 numbered guides (`docs/01-overview.md` through `docs/20-testing-strategy.md`).
+- `docs/reference/folder-structure.md`.
+- 14 source reference files under `docs/reference/source/`.
 
 ## `tests/`
 
-Purpose: TypeScript-first automated tests for unit, integration, parser fixture, release-policy, and browser E2E coverage.
+`tests/` contains 135 tracked files for deterministic unit, integration, policy, fixture, and browser end-to-end tests. Tests do not call live marketplaces, AI providers, ChatGPT, or external SignalR services.
 
-Important paths:
+| Path                  | Files | Purpose                                                                |
+| --------------------- | ----- | ---------------------------------------------------------------------- |
+| `tests/README.md`     | 1     | Test guide and conventions                                             |
+| `tests/tsconfig.json` | 1     | TypeScript config for test typechecking                                |
+| `tests/e2e/`          | 7     | Chrome and Firefox smoke, workflow, screenshot, and manifest tests     |
+| `tests/entrypoints/`  | 5     | Background, bridge, content, manifest policy, and test policy checks   |
+| `tests/fixtures/`     | 12    | Local AI JSON, backup JSON, and marketplace HTML fixtures              |
+| `tests/src/`          | 101   | Unit and integration suites mirroring `src/`                           |
+| `tests/support/`      | 8     | Fake browser, fake storage, HTML, timer, assertion, and loader helpers |
 
-- `tests/README.md`
-- `tests/tsconfig.json`
-- `tests/support/`
-- `tests/fixtures/`
-- `tests/src/`
-- `tests/entrypoints/`
-- `tests/e2e/`
+Key end-to-end and unit additions include `tests/e2e/chrome/dashboard-screenshots.spec.ts`, `tests/e2e/chrome/end-to-end-workflows.spec.ts`, `tests/e2e/extension-fixtures.ts`, `tests/e2e/firefox/web-ext-run-smoke.test.ts`, `tests/src/app/dashboard/bid-tracker.test.ts`, `tests/src/shared/i18n/i18n.test.ts`, and `tests/src/shared/parsing/duration.test.ts`.
 
-Runtime role: none in extension builds.
+## `server/`
 
-Ownership:
+`server/` contains 70 tracked files for the optional ASP.NET Core SignalR backend targeting `net10.0`. Extension docs treat backend-only capabilities as unshipped until extension source, registry, config, UI, privacy docs, and generated manifests also ship them.
 
-- mirror `src/**` and `entrypoints/**` where practical
-- keep fixtures deterministic and local
-- do not call live marketplaces, AI providers, ChatGPT, or external SignalR services
+| Path                               | Files | Purpose                                                                                                     |
+| ---------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------- |
+| `server/Directory.Build.props`     | 1     | Analyzers, style enforcement, warnings as errors, and locked CI restore                                     |
+| `server/Directory.Packages.props`  | 1     | Central NuGet package versions                                                                              |
+| `server/.gitignore`                | 1     | Backend ignore patterns                                                                                     |
+| `server/LICENSE`                   | 1     | Backend license                                                                                             |
+| `server/README.md`                 | 1     | Backend overview and local run steps                                                                        |
+| `server/docs/backend-reference.md` | 1     | Detailed backend runtime, broadcast, and validation reference                                               |
+| `server/src/`                      | 46    | Solution, project, lock file, contracts, crawler, endpoints, hubs, options, platforms, storage, and workers |
+| `server/tests/Rasid.Server.Tests/` | 18    | xUnit v3 test project, lock file, and backend test suites                                                   |
 
-## Generated Or Ignored Folders
+`server/src/Storage/` contains `ISeenJobCache.cs`, `InMemorySeenJobCache.cs`, and `SqliteSeenJobCache.cs`. The matching test suites live under `server/tests/Rasid.Server.Tests/`.
 
-| Path            | Generated by            | Notes                                       |
-| --------------- | ----------------------- | ------------------------------------------- |
-| `.wxt/`         | `wxt prepare`           | Generated WXT type/config support; ignored. |
-| `dist/`         | WXT build commands      | Generated extension builds; ignored.        |
-| `coverage/`     | `npm run test:coverage` | Vitest coverage output; ignored.            |
-| `node_modules/` | npm                     | Dependencies; ignored.                      |
+`global.json` pins .NET SDK `10.0.404` with `latestFeature` roll-forward, prerelease SDKs disabled, and `Microsoft.Testing.Platform` configured as the test runner. `.github/workflows/server-dotnet.yml` runs manual `workflow_dispatch` checks for locked restore, Release build, Release test, and publish smoke.
 
-## Optional Backend
+## Generated and ignored folders
 
-`server/` contains optional ASP.NET Core backend source and docs. It is outside the default WebExtension release documentation scope. Extension docs must not treat backend platform capabilities as shipped extension support unless extension source, registry, config, UI, privacy docs, and generated manifests all prove that support is shipped.
+These folders are not tracked in git:
 
-Backend toolchain and CI files:
-
-| Path                                                        | Purpose                                                                                                            |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `global.json`                                               | Pins .NET SDK `10.0.300` with `latestFeature` roll-forward and prerelease SDKs disabled.                           |
-| `server/Directory.Build.props`                              | Enables analyzers, code-style checks, warnings as errors, deterministic builds, lock files, and CI locked restore. |
-| `server/Directory.Packages.props`                           | Central package versions for backend app and test projects.                                                        |
-| `.github/workflows/server-dotnet.yml`                       | Restores with `--locked-mode`, builds Release, tests Release, and runs publish smoke.                              |
-| `server/src/Rasid.Server.sln`                               | Backend solution containing app and test projects.                                                                 |
-| `server/src/Rasid.Server.csproj`                            | ASP.NET Core app project targeting `net10.0`.                                                                      |
-| `server/src/packages.lock.json`                             | Tracked app dependency lock file.                                                                                  |
-| `server/tests/Rasid.Server.Tests/Rasid.Server.Tests.csproj` | xUnit v3 test project targeting `net10.0` with Microsoft Testing Platform enabled.                                 |
-| `server/tests/Rasid.Server.Tests/packages.lock.json`        | Tracked test dependency lock file.                                                                                 |
-| `server/docs/backend-reference.md`                          | Detailed backend runtime, admin broadcast, toolchain, and validation reference.                                    |
+| Path            | Generated by              | Notes                                           |
+| --------------- | ------------------------- | ----------------------------------------------- |
+| `.wxt/`         | `wxt prepare`             | Generated WXT TypeScript and build config files |
+| `dist/`         | WXT build commands        | Built Chrome and Firefox MV3 directories        |
+| `.output/`      | `scripts/release-zip.mjs` | Packaged release ZIPs and evidence output       |
+| `coverage/`     | `npm run test:coverage`   | Vitest coverage output                          |
+| `node_modules/` | `npm install` or `npm ci` | Installed npm packages                          |
