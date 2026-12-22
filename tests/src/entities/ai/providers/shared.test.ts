@@ -193,6 +193,11 @@ describe('AI provider shared helpers', () => {
             })
         ).toBe('Choice text');
         expect(
+            extractOpenAiOutput({
+                choices: [{ message: { role: 'assistant', content: 'Chat completion reply' } }],
+            })
+        ).toBe('Chat completion reply');
+        expect(
             extractGeminiOutput({
                 candidates: [
                     {
@@ -215,6 +220,14 @@ describe('AI provider shared helpers', () => {
             extractGeminiOutput({
                 promptFeedback: {
                     blockReason: 'PROHIBITED_CONTENT',
+                },
+            })
+        ).toThrow(AiProviderError);
+        expect(() =>
+            extractGeminiOutput({
+                candidates: [],
+                promptFeedback: {
+                    blockReason: 'SAFETY',
                 },
             })
         ).toThrow(AiProviderError);
