@@ -2,7 +2,7 @@ import { browser } from 'wxt/browser';
 
 import type { ProposalRepository } from '../../features/proposals/proposal-repository';
 import type { TrackedProjectRecord } from '../../platforms/contracts';
-import { resolvePlatformId } from '../../platforms/platform-ids';
+import { normalizeSupportedPlatformUrl, resolvePlatformId } from '../../platforms/platform-ids';
 import { parseDurationDays } from '../../shared/parsing/duration';
 import { parseBudgetFloor } from '../../shared/parsing/numbers';
 import { getLanguage, t } from '../../shared/i18n';
@@ -64,8 +64,9 @@ export function createTrackedProjectsPanel(root: Document, deps: TrackedProjects
     }
 
     function createTrackedProjectCard(job: TrackedProjectView): HTMLDivElement {
+        const safeUrl = normalizeSupportedPlatformUrl(job.url);
         const platformId = resolvePlatformId(job.platformId, {
-            url: job.url,
+            url: safeUrl ?? job.url,
         });
         const platformName =
             platformId === 'khamsat'
@@ -108,9 +109,11 @@ export function createTrackedProjectsPanel(root: Document, deps: TrackedProjects
         title.className = 'mj-project-title';
 
         const link = root.createElement('a');
-        link.href = job.url;
-        link.target = '_blank';
-        link.rel = 'noreferrer';
+        if (safeUrl) {
+            link.href = safeUrl;
+            link.target = '_blank';
+            link.rel = 'noreferrer';
+        }
         link.textContent = job.title || t('common.untitled');
 
         const platformBadge = root.createElement('span');
@@ -145,21 +148,24 @@ export function createTrackedProjectsPanel(root: Document, deps: TrackedProjects
         const actions = root.createElement('div');
         actions.className = 'mj-project-actions';
 
-        const applyButton = root.createElement('a');
-        applyButton.href = job.url;
-        applyButton.target = '_blank';
-        applyButton.rel = 'noreferrer';
-        applyButton.className = 'btn-view-project btn-apply-autofill';
-        applyButton.dataset.id = job.id ?? '';
-        applyButton.dataset.platformId = platformId;
-        applyButton.dataset.budget = budget;
-        applyButton.dataset.duration = duration;
+        if (safeUrl) {
+            const applyButton = root.createElement('a');
+            applyButton.href = safeUrl;
+            applyButton.target = '_blank';
+            applyButton.rel = 'noreferrer';
+            applyButton.className = 'btn-view-project btn-apply-autofill';
+            applyButton.dataset.id = job.id ?? '';
+            applyButton.dataset.platformId = platformId;
+            applyButton.dataset.budget = budget;
+            applyButton.dataset.duration = duration;
 
-        const applyIcon = root.createElement('i');
-        applyIcon.className = 'fas fa-paper-plane';
-        applyButton.append(applyIcon, ` ${t('overview.autofill_btn')}`);
+            const applyIcon = root.createElement('i');
+            applyIcon.className = 'fas fa-paper-plane';
+            applyButton.append(applyIcon, ` ${t('overview.autofill_btn')}`);
 
-        actions.appendChild(applyButton);
+            actions.appendChild(applyButton);
+        }
+
         card.append(title, meta, actions);
 
         return card;
@@ -182,19 +188,28 @@ export function createTrackedProjectsPanel(root: Document, deps: TrackedProjects
 
             event.preventDefault();
 
+            const targetUrl = normalizeSupportedPlatformUrl(button.href);
+            if (!targetUrl) {
+                return;
+            }
+
             void (async () => {
-                const proposal = await deps.proposalRepository.getQuickTemplate();
+                try {
+                    const proposal = await deps.proposalRepository.getQuickTemplate();
 
-                await deps.proposalRepository.queueAutofill({
-                    platformId: resolvePlatformId(button.dataset.platformId),
-                    projectId: button.dataset.id ?? '',
-                    amount: parseBudgetFloor(button.dataset.budget),
-                    durationDays: parseDurationDays(button.dataset.duration ?? ''),
-                    proposal,
-                    createdAt: Date.now(),
-                });
+                    await deps.proposalRepository.queueAutofill({
+                        platformId: resolvePlatformId(button.dataset.platformId),
+                        projectId: button.dataset.id ?? '',
+                        amount: parseBudgetFloor(button.dataset.budget),
+                        durationDays: parseDurationDays(button.dataset.duration ?? ''),
+                        proposal,
+                        createdAt: Date.now(),
+                    });
 
-                await browser.tabs.create({ url: button.href });
+                    await browser.tabs.create({ url: targetUrl });
+                } catch (error) {
+                    console.error('[dashboard] failed to open project autofill tab:', error);
+                }
             })();
         });
     }

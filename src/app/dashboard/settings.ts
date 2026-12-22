@@ -635,10 +635,12 @@ export function createSettingsForm(root: Document, options: SettingsFormOptions)
 
             await requestUpdateAlarm(settings.interval);
 
-            if (settings.notificationMode === 'polling') {
-                await requestDisconnectSignalR();
-            } else {
-                await requestReconnectSignalR();
+            if (settings.systemEnabled !== false) {
+                if (settings.notificationMode === 'polling') {
+                    await requestDisconnectSignalR();
+                } else {
+                    await requestReconnectSignalR();
+                }
             }
 
             await options.onSaved?.();
@@ -666,6 +668,7 @@ export function createSettingsForm(root: Document, options: SettingsFormOptions)
 
         try {
             await settingsRepository.update({ systemEnabled: checked });
+            await requestUpdateAlarm();
             await options.onSaved?.();
             showSaveStatus(checked ? 'تم تفعيل المراقبة.' : 'تم إيقاف المراقبة.');
         } catch (error) {

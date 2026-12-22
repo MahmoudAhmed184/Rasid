@@ -231,14 +231,17 @@ describe('dashboard bid tracker', () => {
         tracker.destroy();
     });
 
-    it('uses a generic dashboard error message for non-Error failures', async () => {
+    it('uses a localized generic dashboard error message for non-Error failures and keeps refreshIfLoaded idle before first load', async () => {
         const document = installBidTrackerDom();
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         bidTrackerSource.loadMostaqlBidTrackerData.mockRejectedValueOnce('blocked-string');
         const tracker = createBidTracker(document);
 
+        await tracker.refreshIfLoaded();
+        expect(bidTrackerSource.loadMostaqlBidTrackerData).not.toHaveBeenCalled();
+
         await tracker.initOnce();
 
-        expect(document.querySelector('.bids-error')?.textContent).toContain('حدث خطأ غير متوقع');
+        expect(document.querySelector('.bids-error')?.textContent).toContain('خطأ غير معروف');
     });
 });
