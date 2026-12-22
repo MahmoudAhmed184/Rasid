@@ -16,7 +16,7 @@ internal enum KhamsatFreshness
 internal static class KhamsatFreshnessPolicy
 {
     private static readonly Regex KhamsatGmtDateRegex = new(
-        @"^\s*(?<day>\d{1,2})/(?<month>\d{1,2})/(?<year>\d{4})(?:\s+(?<hour>\d{1,2}):(?<minute>\d{2})(?::(?<second>\d{2}))?)?\s+GMT\s*$",
+        @"^\s*(?<day>\d{1,2})/(?<month>\d{1,2})/(?<year>\d{4})(?:\s+(?<hour>\d{1,2}):(?<minute>\d{2})(?::(?<second>\d{2}))?)?(?:\s+GMT)?\s*$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static readonly FrozenDictionary<string, int> ArabicMonths =
@@ -26,12 +26,15 @@ internal static class KhamsatFreshnessPolicy
             ["فبراير"] = 2,
             ["مارس"] = 3,
             ["أبريل"] = 4,
+            ["ابريل"] = 4,
             ["مايو"] = 5,
             ["يونيو"] = 6,
             ["يوليو"] = 7,
             ["أغسطس"] = 8,
+            ["اغسطس"] = 8,
             ["سبتمبر"] = 9,
             ["أكتوبر"] = 10,
+            ["اكتوبر"] = 10,
             ["نوفمبر"] = 11,
             ["ديسمبر"] = 12
         }.ToFrozenDictionary(StringComparer.Ordinal);
@@ -63,12 +66,12 @@ internal static class KhamsatFreshnessPolicy
             return null;
         }
 
-        var trimmed = value.Trim();
-        var khamsatDate = ParseKhamsatGmtDate(trimmed);
+        var trimmed = NormalizeDigits(value.Trim());
+        var slashMatch = KhamsatGmtDateRegex.Match(trimmed);
 
-        if (khamsatDate is not null)
+        if (slashMatch.Success)
         {
-            return khamsatDate;
+            return ParseKhamsatDateMatch(slashMatch);
         }
 
         if (DateTimeOffset.TryParse(
@@ -84,9 +87,9 @@ internal static class KhamsatFreshnessPolicy
             ' ',
             StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length < 3 ||
-            !int.TryParse(parts[0], out var day) ||
+            !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var day) ||
             !ArabicMonths.TryGetValue(parts[1], out var month) ||
-            !int.TryParse(parts[2], out var year))
+            !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var year))
         {
             return null;
         }
@@ -101,14 +104,11 @@ internal static class KhamsatFreshnessPolicy
         }
     }
 
-    private static DateTimeOffset? ParseKhamsatGmtDate(string value)
+    private static DateTimeOffset? ParseKhamsatDateMatch(Match match)
     {
-        var match = KhamsatGmtDateRegex.Match(value);
-
-        if (!match.Success ||
-            !int.TryParse(match.Groups["day"].Value, out var day) ||
-            !int.TryParse(match.Groups["month"].Value, out var month) ||
-            !int.TryParse(match.Groups["year"].Value, out var year))
+        if (!int.TryParse(match.Groups["day"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var day) ||
+            !int.TryParse(match.Groups["month"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var month) ||
+            !int.TryParse(match.Groups["year"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var year))
         {
             return null;
         }
@@ -127,6 +127,38 @@ internal static class KhamsatFreshnessPolicy
         }
     }
 
+    private static string NormalizeDigits(string input)
+    {
+        var needsNormalization = false;
+        foreach (var ch in input)
+        {
+            if (ch is (>= '\u0660' and <= '\u0669') or (>= '\u06F0' and <= '\u06F9'))
+            {
+                needsNormalization = true;
+                break;
+            }
+        }
+
+        if (!needsNormalization)
+        {
+            return input;
+        }
+
+        return string.Create(input.Length, input, static (span, state) =>
+        {
+            for (var i = 0; i < state.Length; i++)
+            {
+                var ch = state[i];
+                span[i] = ch switch
+                {
+                    >= '\u0660' and <= '\u0669' => (char)('0' + (ch - '\u0660')),
+                    >= '\u06F0' and <= '\u06F9' => (char)('0' + (ch - '\u06F0')),
+                    _ => ch
+                };
+            }
+        });
+    }
+
     private static int ParseOptionalInt(string value) =>
-        int.TryParse(value, out var parsed) ? parsed : 0;
+        int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
 }

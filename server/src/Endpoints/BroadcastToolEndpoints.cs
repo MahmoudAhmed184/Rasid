@@ -175,7 +175,6 @@ public static class BroadcastToolEndpoints
                     submitBtn.disabled = true;
                     submitBtn.textContent = 'جاري البث...';
                     statusDiv.className = 'status';
-                    statusDiv.style.display = 'none';
 
                     try {
                         const response = await fetch('/api/admin/broadcast', {

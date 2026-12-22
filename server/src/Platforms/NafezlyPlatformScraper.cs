@@ -65,12 +65,13 @@ public sealed class NafezlyPlatformScraper : JobPlatformScraperBase
         JobListing listing,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(listing.Url))
+        var validatedUrl = ResolvePlatformUrl(BaseUrl, "nafezly.com", listing.Url);
+        if (validatedUrl is null)
         {
-            return ScrapeResult<JobDetails>.Skipped("Listing URL is missing.");
+            return ScrapeResult<JobDetails>.Skipped("Listing URL is missing or invalid.");
         }
 
-        var documentResult = await LoadDocumentAsync(listing.Url, cancellationToken);
+        var documentResult = await LoadDocumentAsync(validatedUrl, cancellationToken);
         if (!documentResult.IsSuccess || documentResult.Value is null)
         {
             return documentResult.WithoutValue<JobDetails>();
@@ -160,9 +161,10 @@ public sealed class NafezlyPlatformScraper : JobPlatformScraperBase
         var titleLink = card.QuerySelector("a[href*='/project/'].text-truncate:not([href*='/project/create'])") ??
                         card.QuerySelector("a[href*='/project/']:not([href*='/project/create'])");
         var href = titleLink?.GetAttribute("href");
-        var match = ProjectIdRegex.Match(href ?? string.Empty);
+        var resolvedUrl = ResolvePlatformUrl(BaseUrl, "nafezly.com", href);
+        var match = ProjectIdRegex.Match(resolvedUrl ?? string.Empty);
 
-        if (!match.Success || !seenIds.Add(match.Groups[1].Value))
+        if (resolvedUrl is null || !match.Success || !seenIds.Add(match.Groups[1].Value))
         {
             return null;
         }
@@ -187,7 +189,7 @@ public sealed class NafezlyPlatformScraper : JobPlatformScraperBase
             Title: CleanText(titleLink?.TextContent),
             Budget: string.IsNullOrWhiteSpace(budget) ? "غير محدد" : budget,
             Time: time,
-            Url: AbsoluteUrl(BaseUrl, href),
+            Url: resolvedUrl,
             Poster: NullIfEmpty(posterNode?.TextContent),
             BidsText: bidsText,
             Description: NullIfEmpty(descriptionNode?.TextContent),
