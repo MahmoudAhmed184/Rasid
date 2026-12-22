@@ -154,7 +154,7 @@ export function createPromptModal(
     cancelBtn.textContent = 'إلغاء';
     cancelBtn.className = 'btn-modal-secondary';
     cancelBtn.addEventListener('click', () => {
-        document.body.removeChild(modalOverlay);
+        modalOverlay.remove();
     });
 
     btnContainer.appendChild(cancelBtn);

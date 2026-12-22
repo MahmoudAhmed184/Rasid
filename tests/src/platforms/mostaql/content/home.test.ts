@@ -220,7 +220,7 @@ describe('Mostaql home injectors', () => {
             );
         });
         expect(document.querySelector('.rasid-countdown')).toBeNull();
-        expect(window.rasidCountdownsInterval).toBeDefined();
+        expect(window.rasidCountdownsInterval).toBeUndefined();
 
         dispose?.();
     });

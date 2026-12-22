@@ -498,7 +498,7 @@ async function executeExportAll(downloads: DownloadServices): Promise<void> {
     const pData: Partial<MostaqlProjectDetailsData> = projectDetailsResult?.data ?? {};
     const propData: Partial<MostaqlMyProposalData> = myProposalResult?.data ?? {};
 
-    const projectIdMatch = window.location.pathname.match(/\/(message|project)\/(\d+)/);
+    const projectIdMatch = window.location.pathname.match(/\/(message|projects?)\/(\d+)/);
     const discussionId = projectIdMatch ? projectIdMatch[2] : String(Date.now());
 
     let safeTitle = document.title
@@ -510,7 +510,8 @@ async function executeExportAll(downloads: DownloadServices): Promise<void> {
         .substring(0, 50);
 
     const folderName = `mostaql_export_${discussionId}_${safeTitle}`;
-    const filesToZip: Array<{ name: string; content?: string; url?: string }> = [];
+    const MAX_ZIP_FILES = 80;
+    const remoteFilesToZip: Array<{ name: string; url: string }> = [];
     const usedZipPaths = new Set();
     const registeredAssets = new Map<string, string>();
 
@@ -561,7 +562,7 @@ async function executeExportAll(downloads: DownloadServices): Promise<void> {
         const zipPath = getUniqueZipPath(folder, preferredName, fallbackName);
 
         registeredAssets.set(assetKey, zipPath);
-        filesToZip.push({ name: zipPath, url: assetUrl });
+        remoteFilesToZip.push({ name: zipPath, url: assetUrl });
 
         return zipPath;
     }
@@ -595,9 +596,11 @@ async function executeExportAll(downloads: DownloadServices): Promise<void> {
             attachmentUrl && !isSafeLocalAssetPath(attachmentUrl)
                 ? ' target="_blank" rel="noopener noreferrer"'
                 : '';
-        const isImage = /\.(jpg|jpeg|png|gif|webp)$/i.test(attachment.name);
-        const isAudio = /\.(mp3|wav|ogg|m4a|aac)$/i.test(attachment.name);
-        const isVideo = /\.(mp4|webm|ogg)$/i.test(attachment.name);
+        const mediaTarget = attachment.localPath || attachment.name || attachment.url || '';
+        const mediaPath = mediaTarget.split(/[?#]/)[0] ?? '';
+        const isImage = /\.(jpg|jpeg|png|gif|webp)$/i.test(mediaPath);
+        const isAudio = /\.(mp3|wav|ogg|m4a|aac)$/i.test(mediaPath);
+        const isVideo = /\.(mp4|webm)$/i.test(mediaPath);
 
         if (!attachmentUrl) {
             return `
@@ -786,6 +789,8 @@ ${EXPORT_ICON_SHIM_CSS}
         (mediaUrls && mediaUrls.length > 0) ||
         (propData.attachments && propData.attachments.length > 0);
 
+    const coreFilesToZip: Array<{ name: string; content: string }> = [];
+
     if (hasAttachments) {
         let attachmentsListTxt = t('content.mostaql.attachments_list_title');
         attachmentsListTxt += '==========================================\n\n';
@@ -808,15 +813,15 @@ ${EXPORT_ICON_SHIM_CSS}
             );
             attachmentsListTxt += '\n';
         }
-        filesToZip.push({ name: `all_attachments_links.txt`, content: attachmentsListTxt });
+        coreFilesToZip.push({ name: `all_attachments_links.txt`, content: attachmentsListTxt });
     }
 
     if (chatData && chatData.length > 0) {
-        filesToZip.push({ name: `chat_log.txt`, content: textOutput });
-        filesToZip.push({ name: `chat_log_simple.txt`, content: textOutputNoTime });
+        coreFilesToZip.push({ name: `chat_log.txt`, content: textOutput });
+        coreFilesToZip.push({ name: `chat_log_simple.txt`, content: textOutputNoTime });
     }
 
-    filesToZip.push({ name: `report.html`, content: html });
+    coreFilesToZip.push({ name: `report.html`, content: html });
 
     if (pData.bids && pData.bids.length > 0) {
         let bidsTxt = t('content.mostaql.other_bids_title', { id: discussionId });
@@ -830,15 +835,21 @@ ${EXPORT_ICON_SHIM_CSS}
             });
             bidsTxt += t('content.mostaql.bid_content', { content: bid.content });
         });
-        filesToZip.push({ name: `other_bids_details.txt`, content: bidsTxt });
+        coreFilesToZip.push({ name: `other_bids_details.txt`, content: bidsTxt });
     }
 
     if (projectDetailsText) {
-        filesToZip.push({ name: `project_details.txt`, content: projectDetailsText });
+        coreFilesToZip.push({ name: `project_details.txt`, content: projectDetailsText });
     }
     if (myProposalText) {
-        filesToZip.push({ name: `my_proposal.txt`, content: myProposalText });
+        coreFilesToZip.push({ name: `my_proposal.txt`, content: myProposalText });
     }
+
+    const remainingAttachmentSlots = Math.max(0, MAX_ZIP_FILES - coreFilesToZip.length);
+    const filesToZip: Array<{ name: string; content?: string; url?: string }> = [
+        ...coreFilesToZip,
+        ...remoteFilesToZip.slice(0, remainingAttachmentSlots),
+    ];
 
     if (browserApi.runtime && browserApi.runtime.id) {
         try {

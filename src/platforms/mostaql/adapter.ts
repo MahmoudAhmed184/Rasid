@@ -36,7 +36,7 @@ import type {
 
 const MOSTAQL_MATCHES = ['https://mostaql.com/*'] as const;
 const MOSTAQL_AUTOFILLED_CLASS = 'mostaql-autofilled';
-const PROJECT_PATH_PATTERN = /\/project[s]?\/(\d+)/;
+const PROJECT_PATH_PATTERN = /^\/projects?\/(\d+)/;
 
 interface MostaqlProjectData {
     readonly id?: string;
@@ -70,7 +70,7 @@ const injectDashboardStats: (
 const injectMonitoredProjects: (
     tracking: PlatformContentServices['tracking']
 ) => PlatformDisposer | undefined = injectMonitoredProjectsUnsafe;
-const injectProfileTools: () => void = injectProfileToolsUnsafe;
+const injectProfileTools: () => PlatformDisposer | undefined = injectProfileToolsUnsafe;
 const injectTrackButton: (services: PlatformContentServices) => PlatformDisposer | undefined =
     injectTrackButtonUnsafe;
 const isContextValid: () => boolean = isContextValidUnsafe;
@@ -133,9 +133,9 @@ function getCurrentProjectId(url: URL): string {
     return url.pathname.match(PROJECT_PATH_PATTERN)?.[1] ?? getProjectId();
 }
 
-function findInput(doc: Document, selectors: readonly string[]): HTMLInputElement | null {
+function findInput(root: ParentNode, selectors: readonly string[]): HTMLInputElement | null {
     for (const selector of selectors) {
-        const element = doc.querySelector(selector);
+        const element = root.querySelector(selector);
 
         if (element instanceof HTMLInputElement) {
             return element;
@@ -145,9 +145,9 @@ function findInput(doc: Document, selectors: readonly string[]): HTMLInputElemen
     return null;
 }
 
-function findTextarea(doc: Document, selectors: readonly string[]): HTMLTextAreaElement | null {
+function findTextarea(root: ParentNode, selectors: readonly string[]): HTMLTextAreaElement | null {
     for (const selector of selectors) {
-        const element = doc.querySelector(selector);
+        const element = root.querySelector(selector);
 
         if (element instanceof HTMLTextAreaElement) {
             return element;
@@ -246,10 +246,11 @@ const mostaqlUi = [
                 } satisfies PlatformContributionMountResult;
             }
 
-            injectProfileTools();
+            const disposeProfileTools = injectProfileTools();
 
             return {
                 kind: 'mounted',
+                dispose: disposeProfileTools,
             } satisfies PlatformContributionMountResult;
         },
     },
@@ -268,7 +269,8 @@ function matchPage(url: URL): PlatformPage {
     }
 
     if (/\/message\//.test(path)) {
-        const threadId = path.split('/').at(-1) ?? null;
+        const segments = path.replace(/\/+$/, '').split('/').filter(Boolean);
+        const threadId = segments.at(-1) ?? null;
 
         return {
             kind: 'message',
@@ -371,13 +373,31 @@ async function applyProposalAutofill(input: {
         };
     }
 
-    const amountInput = findInput(input.document, MOSTAQL_SELECTORS.autofill.amountInputs);
-    const durationInput = findInput(input.document, MOSTAQL_SELECTORS.autofill.durationInputs);
+    const formScope: ParentNode =
+        input.document.querySelector('#add-proposal-form') ?? input.document;
+    const amountInput =
+        findInput(formScope, MOSTAQL_SELECTORS.autofill.amountInputs) ??
+        findInput(input.document, MOSTAQL_SELECTORS.autofill.amountInputs);
+    const durationInput =
+        findInput(formScope, MOSTAQL_SELECTORS.autofill.durationInputs) ??
+        findInput(input.document, MOSTAQL_SELECTORS.autofill.durationInputs);
 
     if (!amountInput || !durationInput) {
         return {
             kind: 'retry',
             reason: 'Bid amount and duration inputs are not ready yet.',
+        };
+    }
+
+    const proposalTextarea = input.draft.proposal
+        ? (findTextarea(formScope, MOSTAQL_SELECTORS.autofill.proposalTextareas) ??
+          findTextarea(input.document, MOSTAQL_SELECTORS.autofill.proposalTextareas))
+        : null;
+
+    if (input.draft.proposal && !proposalTextarea) {
+        return {
+            kind: 'retry',
+            reason: 'Proposal text area is not ready yet.',
         };
     }
 
@@ -393,19 +413,7 @@ async function applyProposalAutofill(input: {
         });
     }
 
-    if (input.draft.proposal) {
-        const proposalTextarea = findTextarea(
-            input.document,
-            MOSTAQL_SELECTORS.autofill.proposalTextareas
-        );
-
-        if (!proposalTextarea) {
-            return {
-                kind: 'retry',
-                reason: 'Proposal text area is not ready yet.',
-            };
-        }
-
+    if (input.draft.proposal && proposalTextarea) {
         setFormControlValue(proposalTextarea, input.draft.proposal, {
             highlightClassName: MOSTAQL_AUTOFILLED_CLASS,
         });

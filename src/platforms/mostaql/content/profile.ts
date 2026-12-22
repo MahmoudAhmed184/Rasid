@@ -1,17 +1,21 @@
+import type { PlatformDisposer } from '../../contracts';
 import { MOSTAQL_SELECTORS, queryFirst } from '../selectors';
 
 // ==========================================
 // mostaql/profile.js — Profile page injector
 // ==========================================
 
-export function injectProfileTools() {
+export function injectProfileTools(): PlatformDisposer | undefined {
     const target = queryFirst<HTMLElement>(document, MOSTAQL_SELECTORS.profile.targets);
     if (!target) {
         return;
     }
 
-    if (document.getElementById('mostaql-profile-tools')) {
-        return;
+    const existing = document.getElementById('mostaql-profile-tools');
+    if (existing) {
+        return () => {
+            existing.remove();
+        };
     }
 
     const box = document.createElement('div');
@@ -21,4 +25,8 @@ export function injectProfileTools() {
     button.textContent = 'أداة بروفايل';
     box.appendChild(button);
     target.appendChild(box);
+
+    return () => {
+        box.remove();
+    };
 }

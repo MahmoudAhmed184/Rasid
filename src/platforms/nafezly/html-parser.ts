@@ -70,8 +70,8 @@ export function parseNafezlyListingHtml(html: string): JobRecord[] {
 
     for (const card of doc.querySelectorAll<HTMLElement>('.project-box')) {
         const link =
-            card.querySelector<HTMLAnchorElement>('a[href*="/project/"]') ??
-            card.querySelector<HTMLAnchorElement>('a.text-truncate[href*="/project/"]');
+            card.querySelector<HTMLAnchorElement>('a.text-truncate[href*="/project/"]') ??
+            card.querySelector<HTMLAnchorElement>('a[href*="/project/"]');
 
         if (!link) {
             continue;
@@ -99,7 +99,11 @@ export function parseNafezlyListingHtml(html: string): JobRecord[] {
         const budget =
             metaText.find((text) => text.includes('$') || text.includes('دولار')) ?? undefined;
         const duration =
-            metaText.find((text) => text.includes('يوم') || text.includes('أيام')) ?? undefined;
+            metaText.find((text) =>
+                /(?:يوم|أيام|ايام|أسبوع|اسبوع|أسابيع|اسابيع|شهر|أشهر|اشهر|شهور|سنة|سنوات)/.test(
+                    text
+                )
+            ) ?? undefined;
         const bidsText =
             metaText.find((text) => text.includes('عرض') || text.includes('عروض')) ?? undefined;
         const clockEl = card.querySelector('.fa-clock, .fal.fa-clock, [class*="clock"]');

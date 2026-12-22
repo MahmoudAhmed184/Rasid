@@ -311,12 +311,14 @@ function _injectAnalyticsModal() {
     modal.appendChild(card);
     document.body.appendChild(modal);
 
-    closeButton.addEventListener('click', () => {
+    const closeAnalyticsModal = () => {
         modal.style.display = 'none';
-    });
+        _stopSlotCountdowns();
+    };
+    closeButton.addEventListener('click', closeAnalyticsModal);
     modal.addEventListener('click', (e) => {
         if (e.target === modal) {
-            modal.style.display = 'none';
+            closeAnalyticsModal();
         }
     });
 }
@@ -331,6 +333,8 @@ function _openAnalyticsModal() {
     if (!window._rasidStatsLoaded) {
         window._rasidStatsLoaded = true;
         void _loadBidStats();
+    } else if (modal.querySelector('.rasid-countdown')) {
+        _startSlotCountdowns();
     }
 }
 
@@ -545,10 +549,12 @@ function _createMonitoredProjectItem(job: TrackedProjectRecord): HTMLDivElement 
     }
     if (
         status.includes('مغلق') ||
+        status.includes('مُغلق') ||
         status.includes('مكتمل') ||
         status.includes('ملغى') ||
         status.toLowerCase().includes('closed') ||
-        status.toLowerCase().includes('completed')
+        status.toLowerCase().includes('completed') ||
+        status.toLowerCase().includes('cancel')
     ) {
         statusCls = 'label-prj-closed';
     }
@@ -781,6 +787,7 @@ function _createBidStatsCountdownCard(
     const countdown = document.createElement('div');
     countdown.className = 'pull-left rasid-countdown';
     countdown.dataset.msLeft = String(msLeft);
+    countdown.dataset.expiresAt = String(Date.now() + msLeft);
     countdown.style.color = color;
     countdown.style.fontFamily = 'monospace';
     countdown.style.fontWeight = 'bold';
@@ -883,7 +890,7 @@ function _renderBidStats(stats: MostaqlBidStatusStats): void {
         icon: 'fa-clock-o',
         title: t('content.mostaql.stat_today'),
         summaryBar: _createBidStatsBar({
-            label: `${t('content.mostaql.stat_today')} (${t('bids.stat.today_bids')})`,
+            label: `${t('content.mostaql.stat_today')} (${t('bids.stat.today')})`,
             count: last1Day.total,
             pct: pct(last1Day.total, overall.total),
             cssClass: 'label-prj-processing',
@@ -957,8 +964,20 @@ function _startSlotCountdowns() {
 
     const updateTimers = () => {
         const totalMs = 24 * 60 * 60 * 1000;
-        document.querySelectorAll<HTMLElement>('.rasid-countdown').forEach((el) => {
-            let msLeft = parseInt(el.getAttribute('data-ms-left') ?? '0', 10);
+        const elements = document.querySelectorAll<HTMLElement>('.rasid-countdown');
+        let activeCount = 0;
+
+        elements.forEach((el) => {
+            const rawExpiresAt = parseInt(el.getAttribute('data-expires-at') ?? '', 10);
+            let msLeft: number;
+            if (Number.isFinite(rawExpiresAt)) {
+                msLeft = Math.max(0, rawExpiresAt - Date.now());
+            } else {
+                const rawMsLeft = parseInt(el.getAttribute('data-ms-left') ?? '0', 10);
+                msLeft = Number.isFinite(rawMsLeft) ? Math.max(0, rawMsLeft - 1000) : 0;
+            }
+            el.setAttribute('data-ms-left', String(msLeft));
+
             if (isNaN(msLeft) || msLeft <= 0) {
                 el.textContent = t('bids.available_now');
                 el.style.color = '#28a745';
@@ -972,8 +991,8 @@ function _startSlotCountdowns() {
                 }
                 return;
             }
-            msLeft -= 1000;
-            el.setAttribute('data-ms-left', String(msLeft));
+
+            activeCount += 1;
             const hours = Math.floor(msLeft / (1000 * 60 * 60));
             const minutes = Math.floor((msLeft % (1000 * 60 * 60)) / (1000 * 60));
             const seconds = Math.floor((msLeft % (1000 * 60)) / 1000);
@@ -997,10 +1016,16 @@ function _startSlotCountdowns() {
                 }
             }
         });
+
+        if (activeCount === 0) {
+            _stopSlotCountdowns();
+        }
     };
 
     updateTimers();
-    window.rasidCountdownsInterval = setInterval(updateTimers, 1000);
+    if (document.querySelector('.rasid-countdown')) {
+        window.rasidCountdownsInterval = setInterval(updateTimers, 1000);
+    }
 }
 
 function _stopSlotCountdowns(): void {
