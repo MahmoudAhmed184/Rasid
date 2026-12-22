@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.3.1 - 2026-12-22
+
+Maintenance and security-hardening release addressing findings from comprehensive codebase audits across the browser extension, platform parsers, dashboard, popup, realtime/monitoring pipeline, backend scrapers, and release tooling.
+
+### Release artifacts
+
+- Chrome MV3 extension package: `rasid-v1.3.1-chrome-mv3.zip`.
+- Firefox MV3 extension package: `rasid-v1.3.1-firefox-mv3.zip`.
+- Firefox review source package: `rasid-v1.3.1-firefox-sources.zip`.
+- SHA-256 checksum manifest: `SHA256SUMS.txt`.
+- Build and manifest evidence: `release-evidence.json`.
+
+### Fixed and improved
+
+- **Security and IPC hardening.** Hardened HTML sanitization, enforced privileged IPC sender checks in the background message bus, validated supported HTTPS platform/AI/SignalR URLs across storage and runtime payloads, and hardened proposal-state validation.
+- **Storage reliability and backup preservation.** Serialized concurrent job, runtime, and monitoring storage writes to prevent race conditions and undefined field clobbering, stabilized job sorting, and preserved backup state fields across import and export.
+- **Background, realtime, and monitoring stability.** Prevented periodic alarm starvation and double fallback transitions on live SignalR leases, preserved reconnect backoff state, filtered jobs prior to ingestion, tightened Khamsat freshness checks, reduced anti-bot challenge false positives, and hardened ChatGPT bridge tab tracking, admin message deduplication, and download reconciliation.
+- **AI providers, proposals, and ChatGPT bridge.** Kept fetch abort timeouts active through response body reads across OpenAI, Gemini, and Claude providers, fixed OpenAI chat completion extraction and empty Gemini response handling, hardened prompt template lookup, and improved ChatGPT bridge request lifecycle and response extraction.
+- **Arabic parsing, i18n, notifications, and downloads.** Fixed compound Arabic duration parsing, hamza-less Arabic date units, and calendar date validation; guarded translation lookups against `Object.prototype` keys and preserved `$` patterns in interpolation; hardened audio fallback timer cleanup and offscreen/notification error isolation; and enforced ZIP download size/count bounds and dot-only archive name sanitization.
+- **Platforms, content scripts, dashboard, and popup.** Re-armed content-script autofill on queued draft updates, fixed Mostaql, Khamsat, and Nafezly HTML parsers, export limits, and injected UI panels, excluded hidden prompt modal controls from dashboard settings validation, synced dashboard monitoring/bid-tracker/project states cleanly, and preserved popup button translation span IDs and footer grid layout.
+- **Backend scrapers and release scripts.** Hardened server platform scrapers, Khamsat freshness checks, `SqliteSeenJobCache` disposal, Playwright headless fallback, challenge detection, admin token comparison, startup options validation, and rate limiting, and enabled Windows shell execution for `npx`/`npm` in release scripts.
+
 ## v1.3.0 - 2026-11-16
 
 This release adds bilingual English and Arabic support across all extension surfaces, lowers the background check interval to 1 minute, and adapts injected Mostaql widgets to dark mode.
