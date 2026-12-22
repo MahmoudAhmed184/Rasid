@@ -1,20 +1,20 @@
-# AI Proposals And ChatGPT Bridge
+# AI proposals and ChatGPT bridge
 
-Rasid supports bridge mode in normal builds. Direct provider mode exists only in unsafe side builds built with `WXT_ENABLE_UNSAFE_DIRECT_AI=true`.
+Standard Rasid builds use the ChatGPT bridge. Direct AI provider mode is compiled and enabled only when `WXT_ENABLE_UNSAFE_DIRECT_AI=true`. This reference reflects commit `c6bc9ec` on 2026-12-22.
 
-## Prompt Templates
+## Prompt templates
 
-Prompt templates are stored in `prompts` and managed through:
+Prompt templates live in the `prompts` key and are managed by these modules.
 
 - `src/features/proposals/prompt-repository.ts`
 - `src/features/proposals/proposal-template-catalog.ts`
 - `src/features/proposals/prompt-template-registry.ts`
 
-The default prompt and shared system prompt are defined in `src/shared/storage/schema.ts`.
+`DEFAULT_PROMPTS` and `DEFAULT_AI_SYSTEM_PROMPT` are defined in `src/shared/storage/schema.ts`. `ProposalTemplateCatalog.resolve()` falls back to `DEFAULT_PROMPTS` if storage is empty, and falls back to `default_proposal` if the requested `templateId` is missing.
 
-## Prompt Variables
+## Prompt variables
 
-`renderPromptTemplate()` supports these variables:
+`AI_PROMPT_VARIABLES` in `src/entities/ai/prompt.ts` defines 18 placeholders.
 
 - `title`
 - `description`
@@ -35,75 +35,70 @@ The default prompt and shared system prompt are defined in `src/shared/storage/s
 - `communications`
 - `attachments`
 
-Each variable value is wrapped with `[[BEGIN_UNTRUSTED_<FIELD>]]` and `[[END_UNTRUSTED_<FIELD>]]` before interpolation.
+`renderPromptTemplate()` keeps `system` instructions separate from `user` text. Before wrapping each non-empty field with `[[BEGIN_UNTRUSTED_<FIELD>]]` and `[[END_UNTRUSTED_<FIELD>]]`, it replaces any matching delimiter markers inside the raw value with `[redacted-marker]`. Placeholder interpolation checks `Object.hasOwn()` and replaces unknown placeholders with `""`.
 
-## Direct Mode
+## Direct AI provider mode
 
-Direct mode runs only when `settings.aiExecutionMode === "direct"` and the extension was built with `WXT_ENABLE_UNSAFE_DIRECT_AI=true`. Normal builds normalize direct mode back to bridge mode.
+Direct AI provider mode runs only when `WXT_ENABLE_UNSAFE_DIRECT_AI === "true"` and `settings.aiExecutionMode === "direct"`. Normal builds normalize `direct` back to `"bridge"`.
 
-Requirements:
+These prerequisites must be met before a provider call runs.
 
-- `settings.aiApiKey`
-- `settings.aiModel`
-- supported `settings.aiProvider`
-- granted optional provider host permission
+- Non-empty `settings.aiApiKey` loaded from `browser.storage.session`.
+- Non-empty `settings.aiModel`.
+- Supported `settings.aiProvider` (`openai`, `gemini`, or `claude`).
+- Granted optional host permission for the selected provider origin.
 
-Provider endpoints:
+The provider adapters in `src/entities/ai/providers/` call these HTTPS endpoints.
 
-| Provider | Endpoint                                                                               | Key transport                    |
-| -------- | -------------------------------------------------------------------------------------- | -------------------------------- |
-| OpenAI   | `POST https://api.openai.com/v1/responses`                                             | `authorization: Bearer <apiKey>` |
-| Gemini   | `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` | `x-goog-api-key: <apiKey>`       |
-| Claude   | `POST https://api.anthropic.com/v1/messages`                                           | `x-api-key: <apiKey>`            |
+| Provider | Endpoint                                                                               | Key header                       | Adapter behavior                                                                                                                                                          |
+| -------- | -------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenAI   | `POST https://api.openai.com/v1/responses`                                             | `authorization: Bearer <apiKey>` | Extracts `output_text`, `output`, or `choices` text parts.                                                                                                                |
+| Gemini   | `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` | `x-goog-api-key: <apiKey>`       | Skips `thought: true` parts, reports `promptFeedback.blockReason` on empty candidates, and blocks `BLOCKLIST`, `PROHIBITED_CONTENT`, `SAFETY`, and `SPII` finish reasons. |
+| Claude   | `POST https://api.anthropic.com/v1/messages`                                           | `x-api-key: <apiKey>`            | Sends `anthropic-version: 2023-06-01` and `anthropic-dangerous-direct-browser-access: true`. Defaults `max_tokens` to `1024` if unset.                                    |
 
-Direct-mode defaults:
+`generateDirectProposal()` sends these defaults.
 
 - `maxOutputTokens: 900`
 - `temperature: 0.4`
-- provider timeout: 45 seconds
+- Request timeout is `45000` ms through `fetchJsonWithTimeout()`. The abort timer stays active while reading the response body.
 
-Provider errors are categorized as authentication, empty output, network, provider, rate limit, safety, server, or timeout.
+`AiProviderError` classifies failures into `authentication`, `empty_output`, `network`, `provider`, `rate_limit`, `safety`, `server`, and `timeout`.
 
-## Bridge Mode
+## ChatGPT bridge
 
-Bridge mode runs when the AI execution mode is not `direct`.
+Standard builds always invoke `generateBridgeProposal()`, which formats trusted instructions, the system prompt, and user project data capped at `20000` characters.
 
-Behavior:
+1. The caller invokes `requestOpenChatBridgePrompt(prompt, chatUrl)`.
+2. The background handler normalizes `chatUrl` to `https://chatgpt.com/` or `https://chat.openai.com/` and verifies or requests optional host permission.
+3. `resolveChatBridgeTab()` focuses an existing tab on the target host or a permitted alternate ChatGPT host. If none exists, it creates a tab and waits up to `10000` ms.
+4. `proposalRepository.setPendingBridgePrompt()` stores the prompt in `browser.storage.local` under `pendingChatGptPrompt` with a 5-minute TTL and the target hostname.
+5. `monitorBridgeTabNavigation()` watches tab updates for up to `30000` ms to reinject after redirects or reloads while the prompt remains pending.
+6. The background worker injects `/chatgpt-bridge.js` via `browser.scripting.executeScript()`. If injection fails, it stops the monitor and clears the pending prompt.
+7. `initChatgptBridge()` in `src/app/chatgpt-bridge/index.ts` tracks state on `window.__rasidChatgptBridgeState__`. It ignores storage updates while `document.visibilityState === "hidden"`. If the input is missing, it waits `1000` ms initially (`500` ms on storage updates) and polls up to `25000` ms.
+8. Once found, it inserts the prompt using `execCommand("insertText")` or a DOM fallback, dispatches input events, and clears the matching record by ID. It then runs a `2500` ms hydration watcher every `200` ms to restore wiped text unless the user edits, submits, or clicks send.
 
-1. Render the selected prompt locally.
-2. Combine trusted instructions, system prompt, and user/project data.
-3. Normalize the ChatGPT URL to `https://chatgpt.com/` or `https://chat.openai.com/`.
-4. Store a pending bridge prompt in `browser.storage.local`.
-5. Send `openChatBridgePrompt` to the background.
-6. Request the optional ChatGPT host permission if needed.
-7. Focus or create the ChatGPT tab.
-8. Inject `/chatgpt-bridge.js` with `browser.scripting.executeScript`.
-9. The bridge script writes the prompt into the ChatGPT input and clears the matching record.
+The ChatGPT bridge never calls an AI API directly and never submits the ChatGPT form.
 
-The bridge does not send the prompt to a provider API itself and does not click submit.
+Bridge open and injection errors return `permission-denied`, `unsupported`, `tab-open-failed`, or `injection-failed`.
 
-Bridge failures are reported as `permission-denied`, `unsupported`, `tab-open-failed`, or `injection-failed`.
+## API key storage
 
-## API Key Storage
+Direct AI provider mode stores API keys in `browser.storage.session` under `aiApiKeySecret`.
 
-Direct-mode keys are stored in `browser.storage.session` under `aiApiKeySecret`.
+- Persistent `settings.aiApiKey` is always sanitized to `""`.
+- Legacy persistent keys migrate to `browser.storage.session` on settings reads or `ensureDefaults()`.
+- `restrictBrowserSessionStorageToTrustedContexts()` attempts to set session access level to `TRUSTED_CONTEXTS`.
+- Backup exports omit `aiApiKeySecret`, and backup imports clear it when `aiSecrets` is provided.
+- Rasid does not encrypt the value before writing to `browser.storage.session`.
 
-Current behavior:
+## Privacy notes
 
-- persistent `settings.aiApiKey` is sanitized to an empty string
-- legacy persistent keys are migrated into session storage and removed from settings
-- backup export omits API keys
-- backup import clears the current session key
-- the value is not encrypted before browser storage writes
+Direct AI provider mode sends rendered prompt content directly to the selected provider endpoint. Prompt content may include project title, description, URL, tags, client metadata, budget, duration, status, category, communications, and attachment names.
 
-## Privacy Notes
+The ChatGPT bridge stores prompt content in `browser.storage.local` for at most 5 minutes. The injected script then inserts that prompt into the open ChatGPT tab for manual review.
 
-Unsafe direct mode sends prompt content to the selected provider. Prompt content may include project title, description, URL, tags, client metadata, budget, duration, status, category, and attachment names.
+## Related documents
 
-Bridge mode stores prompt content locally for short-lived delivery to the injected ChatGPT bridge script, then writes it into the ChatGPT page for user review.
-
-Related docs:
-
-- [`17-privacy-and-security-model.md`](17-privacy-and-security-model.md)
-- [`19-ai-provider-maintenance.md`](19-ai-provider-maintenance.md)
-- [`reference/source/features-proposals.md`](reference/source/features-proposals.md)
+- [Privacy and security model](17-privacy-and-security-model.md)
+- [AI provider maintenance](19-ai-provider-maintenance.md)
+- [Proposals feature source reference](reference/source/features-proposals.md)

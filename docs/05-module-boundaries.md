@@ -1,73 +1,85 @@
-# Module Boundaries
+# Module boundaries
 
-Rasid uses source ownership boundaries to keep browser entrypoints thin and platform-specific behavior isolated.
+Rasid enforces ownership boundaries so browser entrypoints stay thin, domain logic stays pure, and marketplace DOM code stays isolated.
 
-## Boundary Table
+## Ownership table
 
-| Area             | Owns                                                        | Should import from                                                        | Should not own                                            |
-| ---------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `entrypoints/`   | WXT entrypoint definitions and static imports needed by WXT | `src/app/**`, platform adapters for content matches                       | Business logic, storage normalization, provider logic     |
-| `src/app/`       | Composition roots, UI bootstraps, runtime adapters          | `src/features/**`, `src/entities/**`, `src/platforms/**`, `src/shared/**` | Domain rules that can live in features/entities           |
-| `src/entities/`  | Domain models, constants, small pure helpers                | Other entity modules                                                      | Browser API calls, feature imports, platform-specific DOM |
-| `src/features/`  | Use-case behavior                                           | `src/entities/**`, `src/shared/**`, platform contracts where needed       | WXT entrypoint definitions                                |
-| `src/platforms/` | Platform selectors, parsers, adapters, content UI           | `src/entities/**`, `src/features/**` contracts, `src/shared/**` utilities | Cross-platform storage facades                            |
-| `src/shared/`    | Browser wrappers, storage modules, generic utilities        | `src/entities/**` for data shapes                                         | Feature orchestration or platform policy                  |
+Each top-level directory owns a distinct slice of the extension.
 
-## Entrypoint Rule
+| Area             | Owns                                                                                           | May import from                                                           | Must not own                                                         |
+| ---------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `entrypoints/`   | WXT entrypoint definitions and static CSS or HTML assets                                       | `src/app/**`, platform adapters for content script `matches`              | Business logic, storage normalization, or AI provider calls          |
+| `src/app/`       | Composition roots, message bus, repositories, and UI or content bootstraps                     | `src/features/**`, `src/entities/**`, `src/platforms/**`, `src/shared/**` | Domain rules that fit in `src/features/` or `src/entities/`          |
+| `src/entities/`  | Domain models, constants, AI provider contracts, and pure helpers                              | Other `src/entities/**` modules and pure shared types                     | `wxt/browser`, `src/app/**`, `src/features/**`, or platform DOM code |
+| `src/features/`  | Use-case behavior                                                                              | `src/entities/**`, `src/shared/**`, and platform contracts or registry    | WXT entrypoint definitions                                           |
+| `src/platforms/` | Marketplace selectors, HTML parsers, feeds, adapters, bid tracker, export, and content UI      | `src/entities/**`, `src/features/**` contracts, `src/shared/**`           | Cross-platform storage facades                                       |
+| `src/shared/`    | Browser wrappers, storage modules, i18n, DOM helpers, parsing helpers, and challenge detection | `src/entities/**` for data shapes                                         | Feature orchestration or marketplace policy                          |
 
-Entrypoints should only:
+## Enforced ESLint rules
 
-- import required CSS/HTML assets
-- create repositories or services
-- call app bootstrap functions
-- define WXT content/background metadata
+`eslint.config.mjs` enforces two static boundary rule sets on TypeScript files.
 
-Current examples:
+- In `src/**/*.ts`, `entrypoints/**/*.ts`, and `wxt.config.ts`, `no-restricted-syntax` blocks direct `innerHTML` and `outerHTML` assignments, `insertAdjacentHTML`, `eval`, and `Function` constructors.
+- In `src/entities/**/*.ts`, `no-restricted-imports` blocks `wxt/browser`, `src/app/**`, and `src/features/**`.
 
-- `entrypoints/background.ts` delegates to `createBackgroundApp()` and `registerBackgroundRuntimeMessageBus()`.
-- platform content entrypoints delegate to `bootstrapPlatformContent()` and `bootstrapPlatformAutofill()`.
-- `entrypoints/chatgpt-bridge.ts` defines an unlisted script and delegates prompt insertion to `initChatgptBridge()`.
-- popup/dashboard entrypoints only mount app controllers.
+`eslint.config.mjs` ignores `server/**`, `.agents/**`, vendor directories, and minified files.
 
-## Repository Surface Rule
+## Entrypoint rule
 
-`src/app/repositories/browser-repositories.ts` exposes three repository shapes:
+Every file in `entrypoints/` keeps logic to wiring and WXT metadata.
 
-- `createBrowserRepositories()` for extension pages
-- `createPlatformContentRepositories()` for platform content scripts
-- `createChatGptBridgeRepositories()` for the injected ChatGPT bridge script
+- Import CSS or HTML assets.
+- Create repositories or services.
+- Call bootstrap functions from `src/app/`.
+- Declare WXT metadata such as `matches` or `type: "module"`.
 
-Content scripts do not receive backup or settings repositories.
+Current entrypoints follow this pattern.
 
-## Platform Rule
+- `entrypoints/background.ts` calls `createBackgroundApp()` and `registerBackgroundRuntimeMessageBus()`.
+- `entrypoints/mostaql.content/index.ts`, `entrypoints/khamsat.content/index.ts`, and `entrypoints/nafezly.content/index.ts` call `bootstrapPlatformContent()` and `bootstrapPlatformAutofill()`.
+- `entrypoints/chatgpt-bridge.ts` defines an unlisted script and calls `initChatgptBridge()`.
+- `entrypoints/popup/main.ts` and `entrypoints/dashboard/main.ts` mount their controllers from `src/app/`.
+- `entrypoints/offscreen/main.ts` calls `initOffscreen()`.
 
-A shipped platform must update all extension surfaces together:
+## Repository composition rule
 
-- platform ID/defaults if needed
-- `wxt.config.ts` host permission
-- WXT content entrypoint if content UI is shipped
-- `src/platforms/<platform>/` adapter/parser/selectors/feeds/monitoring modules
-- `src/platforms/registry.ts`
-- dashboard/popup UI
-- privacy docs
-- generated manifest validation
-- tests or fixtures where practical
+`src/app/repositories/browser-repositories.ts` exports four scoped repository constructors.
+
+- `createBrowserRepositories()` for the dashboard, exposing backup, monitoring, prompt, proposal, settings, tracking, and `extensionStorage`.
+- `createPopupRepositories()` for the popup, exposing `monitoringRepository` and `extensionStorage`.
+- `createPlatformContentRepositories()` for platform content scripts, exposing prompt, proposal, and tracking repositories only.
+- `createChatGptBridgeRepositories()` for the ChatGPT bridge script, exposing `proposalRepository` only.
+
+Content scripts and the ChatGPT bridge do not receive backup or settings repositories.
+
+## Platform update checklist
+
+Adding or modifying a shipped platform requires updating every matching layer together.
+
+- Platform ID, hostname allowlist, and defaults in `src/entities/`.
+- Host permissions in `wxt.config.ts` and sender allowlist in `src/app/background/background-message-bus.ts`.
+- Content entrypoint under `entrypoints/<platform>.content/`.
+- Adapter, monitoring, feed, HTML parser, selector, and content UI modules under `src/platforms/<platform>/`.
+- Registration in `src/platforms/registry.ts` and `src/shared/storage/modules/proposal-state-storage.ts` if autofill is supported.
+- Dashboard, popup, and notification icon and translation entries under `public/platforms/` and `src/shared/i18n/`.
+- Privacy documentation, manifest validation, and unit, integration, and Playwright tests.
 
 The current shipped platform modules are `mostaql`, `khamsat`, and `nafezly`.
 
-## Shared Utility Rule
+## Shared utility rule
 
-Shared utilities should stay generic:
+Modules under `src/shared/` stay independent of individual marketplaces and AI providers.
 
-- `src/shared/browser/` wraps browser APIs
-- `src/shared/storage/` owns storage schema/modules
-- `src/shared/dom/` owns DOM helper primitives
-- `src/shared/parsing/` owns generic Arabic/date/numeric parsing helpers
-- `src/shared/network/` owns challenge-page detection
+- `src/shared/browser/` wraps storage and permission APIs.
+- `src/shared/storage/` owns storage keys, schema defaults, normalization, and module accessors.
+- `src/shared/i18n/` owns English and Arabic dictionaries, `t()`, formatting helpers, and language state sync.
+- `src/shared/dom/` owns form event helpers, HTML fragment helpers, `safe-html.ts`, and `icon-shim.css`.
+- `src/shared/parsing/` owns Arabic date, duration, and number parsers.
+- `src/shared/network/` owns challenge-page detection and abortable delay helpers.
 
-Do not put marketplace selectors or AI provider contracts into `src/shared/`.
+Do not place marketplace selectors or AI provider adapters inside `src/shared/`.
 
-Related docs:
+## Related documents
 
-- [`reference/folder-structure.md`](reference/folder-structure.md)
-- [`18-adding-a-platform.md`](18-adding-a-platform.md)
+- [Folder structure reference](reference/folder-structure.md)
+- [Adding a platform](18-adding-a-platform.md)
