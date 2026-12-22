@@ -1,260 +1,218 @@
-# Source Reference: Platform - Mostaql
+# Mostaql platform source reference
 
-Runtime contexts: background monitoring, Mostaql content script, dashboard bid tracker.
+This reference describes `src/platforms/mostaql` and its theme variables in `entrypoints/mostaql.content/style.css` at commit `c6bc9ec` and version `v1.3.1` as of 2026-12-22. These modules run in background monitoring, the Mostaql content script, and the dashboard bid tracker.
 
 ## `src/platforms/mostaql/index.ts`
 
-Purpose: public Mostaql module barrel.
-
-Exports:
+This module re-exports the public Mostaql symbols. It defines no functions. The module exports these symbols:
 
 - `mostaqlAdapter`
 - `createMostaqlMonitoringAdapter`
 - `parseMostaqlListingHtml`
 - `parseMostaqlProjectHtml`
 
-No functions.
-
 ## `src/platforms/mostaql/feeds.ts`
 
-Purpose: Mostaql monitoring feed URLs.
+This module defines `MOSTAQL_FEEDS`, keyed by `JobCategory`. It defines no functions.
 
-Exports:
-
-- `MOSTAQL_FEEDS`
-
-Feed URLs:
-
-- `https://mostaql.com/projects?category=development&sort=latest`
-- `https://mostaql.com/projects?category=ai-machine-learning&sort=latest`
-- `https://mostaql.com/projects?sort=latest`
-
-No functions.
+- `development` is `'https://mostaql.com/projects?category=development&sort=latest'`.
+- `ai` is `'https://mostaql.com/projects?category=ai-machine-learning&sort=latest'`.
+- `all` is `'https://mostaql.com/projects?sort=latest'`.
 
 ## `src/platforms/mostaql/monitoring.ts`
 
-Purpose: background monitoring adapter factory.
+This module builds the background monitoring adapter for Mostaql.
 
-Functions:
-
-| Function                                     | Purpose                                          | Inputs                          | Outputs | Side effects                                                                             |
-| -------------------------------------------- | ------------------------------------------------ | ------------------------------- | ------- | ---------------------------------------------------------------------------------------- |
-| `createMostaqlMonitoringAdapter(htmlParser)` | Creates `PlatformMonitoringAdapter` for Mostaql. | platform monitoring HTML parser | adapter | `resolveFeeds()` reads settings categories; parsing delegates to offscreen/local parser. |
+| Function                                     | Summary                                 | Inputs                         | Outputs                     | Side effects                                                                                                                                                                         |
+| -------------------------------------------- | --------------------------------------- | ------------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `createMostaqlMonitoringAdapter(htmlParser)` | Creates the Mostaql monitoring adapter. | `PlatformMonitoringHtmlParser` | `PlatformMonitoringAdapter` | Sets `debugProbeUrl` to `MOSTAQL_FEEDS.all` and `hydrationDelayMs` to `3000`. Returns `[MOSTAQL_FEEDS.all]` when `settings.all !== false`, otherwise returns enabled category feeds. |
 
 ## `src/platforms/mostaql/html-parser.ts`
 
-Purpose: parse fetched Mostaql listing/detail HTML.
+This module parses fetched Mostaql listing HTML and project detail HTML.
 
-Functions:
-
-| Function                         | Purpose                                 | Inputs      | Outputs          | Side effects, errors, security                                                                  |
-| -------------------------------- | --------------------------------------- | ----------- | ---------------- | ----------------------------------------------------------------------------------------------- |
-| `parseDocument(html)`            | Creates DOM document.                   | HTML string | `Document`       | Uses `DOMParser`.                                                                               |
-| `resolveMostaqlProjectUrl(href)` | Normalizes project URL.                 | href/null   | URL/null         | Requires HTTPS `mostaql.com` and project path.                                                  |
-| `extractMostaqlProjectId(url)`   | Extracts project ID.                    | URL string  | ID/null          | Uses project path pattern.                                                                      |
-| `parseMostaqlListingHtml(html)`  | Parses job records from listing HTML.   | HTML string | `JobRecord[]`    | Deduplicates by ID; supports list, table, and link fallback layouts.                            |
-| `parseMostaqlProjectHtml(html)`  | Parses detail fields from project HTML. | HTML string | partial job/null | Extracts status, communications, hiring rate, description, duration, budget, registration date. |
+| Function                          | Summary                                                         | Inputs           | Outputs                       | Side effects, errors, and security                                                                                                                                               |
+| --------------------------------- | --------------------------------------------------------------- | ---------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parseDocument(html)`             | Creates a sanitized DOM `Document`.                             | HTML string      | `Document`                    | Calls `parseSafeDocument()` from `src/shared/dom/safe-html.ts`.                                                                                                                  |
+| `resolveMostaqlProjectUrl(href)`  | Normalizes a Mostaql project URL.                               | `href` or `null` | URL string or `null`          | Requires `https://mostaql.com` and `/project/<id>` or `/projects/<id>`.                                                                                                          |
+| `extractMostaqlProjectId(url)`    | Extracts the numeric project ID from a normalized URL.          | URL string       | ID string or `null`           | Matches `/projects?/(\d+)`.                                                                                                                                                      |
+| `extractMostaqlProjectLink(item)` | Finds the best project link inside a listing item.              | `Element`        | Link, URL, and ID or `null`   | Skips `/create` and `template=` links. Prefers links with non-empty text.                                                                                                        |
+| `parseMostaqlListingHtml(html)`   | Parses modern rows, table rows, and fallback project links.     | HTML string      | `JobRecord[]`                 | Deduplicates by ID. Converts `YYYY-MM-DD HH:mm(:ss)` attributes to UTC ISO strings and parses relative times with `parseJobPostedAt()`. Defaults missing budget to `'غير محدد'`. |
+| `parseMostaqlProjectHtml(html)`   | Parses project status, metadata, description, client, and time. | HTML string      | Partial `JobRecord` or `null` | Reads `communications`, `hiringRate`, `duration`, `budget`, `registrationDate`, `clientName`, and UTC-normalized `postedAt`.                                                     |
 
 ## `src/platforms/mostaql/adapter.ts`
 
-Purpose: Mostaql content adapter and autofill implementation.
+This module exports `mostaqlAdapter`, the `PlatformAdapter` implementation for Mostaql. It defines these constants:
 
-Important constants:
+- `MOSTAQL_MATCHES` is `['https://mostaql.com/*']`.
+- `MOSTAQL_AUTOFILLED_CLASS` is `'mostaql-autofilled'`.
+- `PROJECT_PATH_PATTERN` is `/^\/projects?\/(\d+)/`.
 
-- `MOSTAQL_MATCHES = ["https://mostaql.com/*"]`
-- `MOSTAQL_AUTOFILLED_CLASS = "mostaql-autofilled"`
-- `PROJECT_PATH_PATTERN`
+| Function                                             | Summary                                             | Inputs                                | Outputs               | Side effects, errors, and security                                                                                                                                                                              |
+| ---------------------------------------------------- | --------------------------------------------------- | ------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `normalizeText(value, fallback?)`                    | Trims string inputs with a fallback.                | Unknown value and fallback            | String                | Pure helper.                                                                                                                                                                                                    |
+| `normalizeProjectData(value)`                        | Sanitizes untyped extracted project data.           | Unknown value                         | `MostaqlProjectData`  | Normalizes strings, tags, and attachment objects.                                                                                                                                                               |
+| `extractProjectData()`                               | Calls and normalizes `content/data.ts` extraction.  | None                                  | `MostaqlProjectData`  | Reads the live page DOM.                                                                                                                                                                                        |
+| `getCurrentProjectId(url)`                           | Extracts the project ID from `url` or page runtime. | `URL`                                 | String                | Falls back to `getProjectId()` when the URL match is empty.                                                                                                                                                     |
+| `findInput()`, `findTextarea()`, and `findElement()` | Return the first matching typed element.            | `ParentNode` or `Document`, selectors | Element or `null`     | Checks `instanceof` for input and textarea helpers.                                                                                                                                                             |
+| `matchPage(url)`                                     | Classifies a Mostaql URL.                           | `URL`                                 | `PlatformPage`        | Recognizes `'project'`, `'message'`, `'profile'`, `'home'`, and `'other'`.                                                                                                                                      |
+| `extractProposalSource(input)`                       | Builds the tracked project and AI context.          | Project page, `Document`, `URL`       | Source or `null`      | Defaults missing title to `'مشروع غير معنون'`. Computes `minBudget` from `parseBudgetFloor()` with `getBudgetFromPage()` fallback.                                                                              |
+| `applyProposalAutofill(input)`                       | Fills amount, duration, and proposal fields.        | Project page, `Document`, draft       | `AutofillApplyResult` | Rejects mismatched `projectId`. Scopes lookups to `#add-proposal-form` before document fallback. Returns `'retry'` if required fields are absent. Calls `setFormControlValue()` and scrolls the form into view. |
 
-Functions:
+The adapter registers four UI contributions:
 
-| Function                          | Purpose                                                    | Inputs                                 | Outputs               | Side effects, errors, security                                                                                         |
-| --------------------------------- | ---------------------------------------------------------- | -------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `normalizeText(value, fallback?)` | Trims strings.                                             | unknown, fallback                      | string                | Pure helper.                                                                                                           |
-| `normalizeProjectData(value)`     | Normalizes unsafe page extraction output.                  | unknown                                | `MostaqlProjectData`  | Filters attachment objects and normalizes strings.                                                                     |
-| `extractProjectData()`            | Reads current Mostaql project data through content helper. | none                                   | `MostaqlProjectData`  | Reads page DOM through imported unsafe extractor wrapper.                                                              |
-| `getCurrentProjectId(url)`        | Gets project ID from URL or runtime helper.                | `URL`                                  | string                | URL first, page runtime fallback.                                                                                      |
-| `findInput(doc, selectors)`       | Finds first input matching selector list.                  | document, selectors                    | input/null            | DOM query.                                                                                                             |
-| `findTextarea(doc, selectors)`    | Finds first textarea matching selector list.               | document, selectors                    | textarea/null         | DOM query.                                                                                                             |
-| `findElement(doc, selectors)`     | Finds first element matching selector list.                | document, selectors                    | element/null          | DOM query.                                                                                                             |
-| `matchPage(url)`                  | Classifies Mostaql route.                                  | URL                                    | `PlatformPage`        | Supports project, message, profile, home, other.                                                                       |
-| `extractProposalSource(input)`    | Builds tracking record and AI context from project page.   | project page, document, URL            | source/null           | Reads DOM-derived metadata; uses budget/duration parsers.                                                              |
-| `applyProposalAutofill(input)`    | Applies queued proposal/amount/duration draft.             | project page, document, autofill draft | `AutofillApplyResult` | Rejects project mismatch; retries when fields missing; writes values via `setFormControlValue()`, scrolls target form. |
-
-Exports:
-
-- `mostaqlAdapter`
-
-Adapter UI contributions:
-
-- `mostaql.project`: track button and project export
-- `mostaql.message`: message export
-- `mostaql.home`: dashboard stats and monitored project widgets
-- `mostaql.profile`: profile tools
+- `mostaql.project` mounts the sidebar tracking, quick bid, AI dropdown, and project export buttons on `'project'` pages once `#project-meta-panel` exists.
+- `mostaql.message` mounts the message export button on `'message'` pages once `#message-meta` exists.
+- `mostaql.home` mounts the dashboard stats widget and monitored projects modal on `'home'` pages once `#project-states` exists.
+- `mostaql.profile` mounts profile tools on `'profile'` pages once `.profile_card` or `#profile-sidebar` exists.
 
 ## `src/platforms/mostaql/selectors.ts`
 
-Purpose: selector registry for Mostaql content UI/autofill.
-
-Exports:
-
-- `MOSTAQL_SELECTORS`
-- `queryFirst()`
-
-Functions:
-
-| Function                      | Purpose                                          | Inputs          | Outputs      | Side effects      |
-| ----------------------------- | ------------------------------------------------ | --------------- | ------------ | ----------------- |
-| `queryFirst(root, selectors)` | Finds first matching element from selector list. | root, selectors | element/null | DOM query helper. |
+This module exports `MOSTAQL_SELECTORS`, `queryFirst()`, and `queryAll()`. Selector groups cover `sidebar`, `project`, `autofill`, `messages`, `home`, `profile`, and `observation`. Both query helpers return `null` or a deduplicated element array.
 
 ## `src/platforms/mostaql/bid-tracker.ts`
 
-Purpose: shared Mostaql bid tracker data loader and calculations.
+This module fetches authenticated Mostaql bid pages, parses rendered rows, and calculates 30-day and 24-hour statistics. It defines these constants:
 
-Important constants:
+- `MOSTAQL_BID_WINDOW_MS` is `30 * 24 * 60 * 60 * 1000` milliseconds.
+- `MOSTAQL_BID_DASHBOARD_MAX_PAGES` is `20`.
+- `MOSTAQL_BID_PAGE_TIMEOUT_MS` is `10_000` milliseconds.
+- `ITEMS_PER_PAGE` is `25`.
 
-- `MOSTAQL_BID_WINDOW_MS`: 30 days
-- `MOSTAQL_BID_DASHBOARD_MAX_PAGES = 20`
-- `MOSTAQL_BID_PAGE_TIMEOUT_MS = 10_000`
+| Function                                                | Summary                                                          | Inputs                         | Outputs                   | Side effects, errors, and security                                                                                                              |
+| ------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------ | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fetchBidTrackerPage(fetchImpl, pageNumber, timeoutMs)` | Fetches one JSON page from `https://mostaql.com/dashboard/bids`. | Fetch, page number, timeout    | `BidPageResponse`         | Sends `credentials: 'include'`, `Accept: application/json`, `X-Requested-With: XMLHttpRequest`, and an abort timeout.                           |
+| `parseMostaqlBidRow(renderedHtml)`                      | Parses one `tr.bid-row` HTML fragment.                           | HTML string                    | Bid item or `null`        | Uses `queryHtmlFragment()` with `context: 'table-body'` and validates URLs with `resolvePlatformUrl()`.                                         |
+| `processBidPage(pageData)`                              | Extracts bid items from `pageData.collection`.                   | `BidPageResponse`              | Bid items                 | Handles string rows and objects with `id` and `rendered` fields.                                                                                |
+| `fetchMostaqlBidRows(options?)`                         | Fetches paginated bid rows up to `maxPages`.                     | Optional fetch, pages, timeout | Bid items                 | Computes page count from `firstPage.count / 25`. Keeps already fetched rows if a page after page 1 fails.                                       |
+| `parseMostaqlBidDatetime(value)`                        | Parses `Date` values, `YYYY-MM-DD HH:mm(:ss)` strings, or dates. | Unknown value                  | `Date` or `null`          | Interprets `YYYY-MM-DD` strings without timezone offsets as UTC.                                                                                |
+| `normalizeStatusLabel(rawStatus)`                       | Normalizes Arabic bid status labels.                             | Status string or `null`        | String                    | Maps labels to `'مكتمل'`, `'مستبعد'`, `'مُغلق'`, `'بانتظار الموافقة'`, or the trimmed input.                                                     |
+| `computeMostaqlBidTrackerStats(allBids, options?)`      | Computes 30-day totals, today count, and next available slot.    | Bid list and optional `now`    | `MostaqlBidTrackerStats`  | Skips bids with unparseable or future dates. Sorts `bids` oldest-first by descending `ageMs`.                                                   |
+| `computeMostaqlBidStatusStats(allBids, options?)`       | Computes overall, 30-day, and 24-hour status buckets.            | Bid list and optional `now`    | `MostaqlBidStatusStats`   | Counts invalid dates on 30-day and 24-hour buckets and sorts `uniqueStatuses` with Arabic locale collation.                                     |
+| `loadMostaqlBidStatusStats(options?)`                   | Fetches rows and returns status stats.                           | Optional load options          | `MostaqlBidStatusStats`   | Calls `fetchMostaqlBidRows()`.                                                                                                                  |
+| `fetchHomepageStats(fetchImpl, timeoutMs?)`             | Scrapes available bid count from `https://mostaql.com/`.         | Fetch and optional timeout     | `MostaqlHomepageBidStats` | Uses `parseSafeDocument()`, `credentials: 'include'`, and default timeout `10_000` ms. Returns `{ available: '-' }` on failure or missing node. |
+| `loadMostaqlBidTrackerData(fetchImpl?, timeoutMs?)`     | Loads homepage stats and bid rows concurrently.                  | Optional fetch and timeout     | `MostaqlBidTrackerData`   | Calls `fetchHomepageStats()` and `fetchMostaqlBidRows()` via `Promise.all()`.                                                                   |
 
-Functions:
+## Content modules
 
-| Function                                                | Purpose                                          | Inputs                  | Outputs           | Side effects, errors, security                           |
-| ------------------------------------------------------- | ------------------------------------------------ | ----------------------- | ----------------- | -------------------------------------------------------- |
-| `fetchBidTrackerPage(fetchImpl, pageNumber, timeoutMs)` | Fetches one bid dashboard page JSON.             | fetch, page, timeout    | `BidPageResponse` | Uses credentials include and abort timeout.              |
-| `parseMostaqlBidRow(renderedHtml)`                      | Parses one rendered bid row.                     | HTML string             | bid item/null     | Uses HTML fragment querying and Mostaql URL validation.  |
-| `processBidPage(pageData)`                              | Extracts rows from page response.                | page JSON               | bid items         | Pure parsing over `rendered` rows.                       |
-| `fetchMostaqlBidRows(options?)`                         | Fetches paginated bid rows.                      | fetch/max pages/timeout | bid rows          | Caps pages, keeps partial rows on fetch errors.          |
-| `parseMostaqlBidDatetime(value)`                        | Parses Mostaql date/time text.                   | unknown                 | `Date`/null       | Handles formatted dashboard date strings.                |
-| `normalizeStatusLabel(rawStatus)`                       | Normalizes Arabic status labels.                 | status/null             | string            | Pure helper.                                             |
-| `computeMostaqlBidTrackerStats(allBids, options?)`      | Computes 30-day tracker stats.                   | bids, optional now      | stats             | Pure calculation.                                        |
-| `computeMostaqlBidStatusStats(allBids, options?)`       | Computes status buckets and recent windows.      | bids, optional now      | status stats      | Pure calculation.                                        |
-| `loadMostaqlBidStatusStats(options?)`                   | Fetches bids and computes status stats.          | load options            | status stats      | Network through fetch rows.                              |
-| `fetchHomepageStats(fetchImpl)`                         | Fetches Mostaql homepage stats.                  | fetch                   | homepage stats    | Uses credentials include against `https://mostaql.com/`. |
-| `loadMostaqlBidTrackerData(fetchImpl = fetch)`          | Loads bids/homepage and computes dashboard data. | fetch                   | tracker data      | Network calls to Mostaql authenticated pages.            |
+### `src/platforms/mostaql/content/runtime.ts`
 
-## `src/platforms/mostaql/content/runtime.ts`
+This module provides `isContextValid()` and `getProjectId()`. The `isContextValid()` helper verifies `browser.runtime.id` and `browser.storage`. The `getProjectId()` helper reads `window.location.pathname` against `/\/project[s]?\/(\d+)/`.
 
-Purpose: legacy/current Mostaql page context helpers.
+### `src/platforms/mostaql/content/data.ts`
 
-Functions:
+This module extracts live and fetched Mostaql project data, bids, and the user's submitted proposal.
 
-| Function           | Purpose                                          | Inputs | Outputs | Side effects                      |
-| ------------------ | ------------------------------------------------ | ------ | ------- | --------------------------------- |
-| `isContextValid()` | Checks whether script can access extension APIs. | none   | boolean | Catches runtime access errors.    |
-| `getProjectId()`   | Extracts project ID from current URL.            | none   | string  | Reads `window.location.pathname`. |
+| Function                                      | Summary                                                          | Inputs                     | Outputs                  | Side effects, errors, and security                                                                        |
+| --------------------------------------------- | ---------------------------------------------------------------- | -------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `resolveMostaqlUrl(href, baseUrl?)`           | Normalizes a URL on `mostaql.com`.                               | `href`, optional base URL  | URL string or `null`     | Validates against the Mostaql host allowlist.                                                             |
+| `resolveMostaqlProjectUrl(href, baseUrl?)`    | Normalizes a project URL on `mostaql.com`.                       | `href`, optional base URL  | URL string or `null`     | Requires `/project/<id>` or `/projects/<id>`.                                                             |
+| `extractProjectData()`                        | Extracts project metadata, client metrics, and attachments.      | None                       | `MostaqlProjectPageData` | Reads the live DOM.                                                                                       |
+| `getProjectDescription()`                     | Reads the project brief and detail rows.                         | None                       | String                   | Reads `#projectDetailsTab` or `#project-brief`.                                                           |
+| `getBudgetFromPage()`                         | Returns the lowest numeric value in the budget node.             | None                       | Number                   | Strips commas before matching numbers. Returns `0` when missing.                                          |
+| `fetchDeepProjectData(url)`                   | Fetches and parses a project page with `parseSafeDocument()`.    | Project URL                | Remote data or `null`    | Calls `fetch(projectUrl)` only for validated Mostaql project URLs. Computes bidder `timeOffset` values.   |
+| `extractProjectDetailsFull()`                 | Merges live extraction with optional deep fetch and text report. | None                       | Text and data or `null`  | Falls back to DOM description and bids when deep fetch returns `null`.                                    |
+| `extractMyProposalFull(externalProjectData?)` | Extracts the current user's proposal text, price, and duration.  | Optional deep project data | Text and data or `null`  | Searches external bids by current user name before inspecting `#bidTab` and proposal candidate selectors. |
 
-## `src/platforms/mostaql/content/data.ts`
+### `src/platforms/mostaql/content/project-sidebar.ts`
 
-Purpose: current-page and deep project data extraction.
+This module injects `#mostaql-ext-btn-container` into `#project-meta-panel` with tracking, quick bid, and AI prompt dropdown controls. It updates labels and direction on `onLanguageChange()`.
 
-Functions:
+| Function                                              | Summary                                              | Inputs                       | Outputs                           | Side effects, errors, and security                                                                          |
+| ----------------------------------------------------- | ---------------------------------------------------- | ---------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `injectTrackButton(services)`                         | Mounts Track, Quick Bid, and AI split buttons.       | `PlatformContentServices`    | `PlatformDisposer` or `undefined` | Calls tracking, prompt loading, quick bid, and proposal services. Cleans up modal and listeners on dispose. |
+| `handleTrackClick(services, btn)`                     | Toggles project tracking state.                      | Services, button             | `Promise<void>`                   | Checks `isContextValid()`, toggles tracking, and switches button classes.                                   |
+| `handleChatGptClick(services, promptId?)`             | Runs proposal generation for the selected prompt ID. | Services, optional prompt ID | Void                              | Opens the ChatGPT bridge in bridge mode or queues autofill in direct AI provider mode.                      |
+| `setButtonTracked(btn)` and `setButtonUntracked(btn)` | Switch track button icon, label, and CSS class.      | `HTMLButtonElement`          | Void                              | Uses localized labels via `t()`.                                                                            |
 
-| Function                                      | Purpose                                                           | Inputs                   | Outputs           | Side effects, errors, security                                     |
-| --------------------------------------------- | ----------------------------------------------------------------- | ------------------------ | ----------------- | ------------------------------------------------------------------ |
-| `resolveMostaqlUrl(href, baseUrl?)`           | Normalizes Mostaql URL.                                           | href, optional base      | URL/null          | Host allowlist.                                                    |
-| `resolveMostaqlProjectUrl(href, baseUrl?)`    | Normalizes Mostaql project URL.                                   | href, optional base      | URL/null          | Host/path allowlist.                                               |
-| `extractProjectData()`                        | Extracts project page data from DOM.                              | none                     | project page data | Reads current document.                                            |
-| `getProjectDescription()`                     | Reads project description text.                                   | none                     | string            | DOM read.                                                          |
-| `getBudgetFromPage()`                         | Parses project budget floor.                                      | none                     | number            | DOM read and numeric parse.                                        |
-| `fetchDeepProjectData(url)`                   | Fetches and parses a project page for richer data.                | URL                      | remote data/null  | Same-origin/default fetch behavior; validates Mostaql project URL. |
-| `extractProjectDetailsFull()`                 | Builds full project details text/data.                            | none                     | object/null       | May call deep fetch.                                               |
-| `extractMyProposalFull(externalProjectData?)` | Extracts user's proposal data and combines external project data. | optional project details | object/null       | Reads current page DOM.                                            |
+Helpers `createIcon()`, `createActionText()`, `setActionButtonContent()`, `setInlineIconText()`, `setIconOnlyContent()`, and `stylePromptMenuButton()` build safe DOM nodes without HTML string injection.
 
-## `src/platforms/mostaql/content/project-sidebar.ts`
+### `src/platforms/mostaql/content/export.ts`
 
-Purpose: Mostaql project sidebar buttons for tracking and AI proposal workflows.
+This module injects double-click export buttons and builds a ZIP payload containing text logs, a printable HTML report, and remote attachments. Double-clicking within `600` milliseconds triggers `executeExportAll()`. It defines `MAX_ZIP_FILES` as `80` and limits remote attachments to `Math.max(0, 80 - coreFilesToZip.length)` so core report files always fit.
 
-Functions:
+| Function                                                   | Summary                                                                  | Inputs                  | Outputs                           | Side effects, errors, and security                                                                                                                                                                                  |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `getFilenameFromUrl(urlStr)`                               | Extracts the trailing path segment of a URL.                             | URL string              | String                            | Falls back to `'media_file'`.                                                                                                                                                                                       |
+| `sanitizeFile(name, fallback)`                             | Restricts filenames to Arabic, ASCII, digits, `.`, `-`, `_`, and spaces. | Name and fallback       | String                            | Replaces disallowed characters with `_`.                                                                                                                                                                            |
+| `toDisplayText()`, `escapeHtml()`, and `escapeHtmlValue()` | Escape text values for generated `report.html`.                          | Unknown value, fallback | String                            | Encodes `&`, `<`, `>`, `"`, and `'` as HTML entities.                                                                                                                                                               |
+| `resolveMostaqlExportUrl(value)`                           | Validates an export asset URL against `mostaql.com`.                     | URL string or `null`    | URL string or `null`              | Uses `resolvePlatformUrl()`.                                                                                                                                                                                        |
+| `isSafeLocalAssetPath(value)`                              | Rejects absolute paths, backslashes, colons, `.`, and `..`.              | Path or `null`          | Boolean                           | Guards local relative asset paths in generated HTML.                                                                                                                                                                |
+| `resolveReportAssetUrl(localPath, remoteUrl)`              | Prefers a safe local ZIP path over a validated remote URL.               | Local path, remote URL  | URL string or `null`              | Returns `null` if neither value passes validation.                                                                                                                                                                  |
+| `injectMessageExporter(downloads)`                         | Mounts `#mostaql-export-chat-btn` after `#message-meta`.                 | Download service        | `PlatformDisposer` or `undefined` | Requires two clicks within `600` ms. Updates labels on `onLanguageChange()`.                                                                                                                                        |
+| `injectProjectExporter(downloads)`                         | Mounts `#mostaql-export-project-btn` inside the sidebar container.       | Download service        | `PlatformDisposer` or `undefined` | Requires two clicks within `600` ms. Updates labels on `onLanguageChange()`.                                                                                                                                        |
+| `executeExportAll(downloads)`                              | Collects messages, project details, bids, and assets into a ZIP.         | Download service        | `Promise<void>`                   | Generates `report.html`, optional `all_attachments_links.txt`, `chat_log.txt`, `chat_log_simple.txt`, `other_bids_details.txt`, `project_details.txt`, and `my_proposal.txt`, then calls `downloads.downloadZip()`. |
 
-| Function                                                | Purpose                                              | Inputs                       | Outputs            | Side effects, errors, security                                                         |
-| ------------------------------------------------------- | ---------------------------------------------------- | ---------------------------- | ------------------ | -------------------------------------------------------------------------------------- |
-| `createIcon(iconClassName)`                             | Creates icon element.                                | icon class                   | element            | DOM helper.                                                                            |
-| `createActionText(text)`                                | Creates action text span.                            | text                         | span               | Text-only.                                                                             |
-| `setActionButtonContent(element, iconClassName, label)` | Sets icon/text button content.                       | element, icon, label         | `void`             | DOM update.                                                                            |
-| `setInlineIconText(element, iconClassName, text)`       | Writes inline icon and text.                         | element, icon, text          | `void`             | DOM update.                                                                            |
-| `setIconOnlyContent(element, iconClassName)`            | Writes icon-only content.                            | element, icon                | `void`             | DOM update.                                                                            |
-| `stylePromptMenuButton(button)`                         | Styles prompt menu button.                           | button                       | `void`             | DOM class/style updates.                                                               |
-| `injectTrackButton(services)`                           | Mounts tracking/proposal buttons on project sidebar. | platform content services    | disposer/undefined | Reads proposal source, toggles tracking, triggers AI generation/bridge/direct actions. |
-| `handleTrackClick(services, btn)`                       | Toggles project tracking.                            | services, button             | `Promise<void>`    | Writes tracking repository and updates UI.                                             |
-| `setButtonTracked(btn)` / `setButtonUntracked(btn)`     | Updates track button state.                          | button                       | `void`             | DOM state updates.                                                                     |
-| `handleChatGptClick(services, promptId?)`               | Starts proposal generation with selected prompt.     | services, optional prompt ID | `void`             | Calls proposal service; bridge opens ChatGPT, direct queues autofill.                  |
+Generated reports use `EXPORT_ICON_SHIM_CSS` to avoid external icon fonts and apply `dir` and `lang` from `getDirection()` and `getLanguage()`.
 
-## `src/platforms/mostaql/content/export.ts`
+### `src/platforms/mostaql/content/home.ts`
 
-Purpose: Mostaql project/message ZIP export UI and payload creation.
+This module injects the `#mostaql-msg-tools` panel into `#project-states`, disables links listed in `MOSTAQL_SELECTORS.home.disabledBidLinks`, removes progress bars matching `MOSTAQL_SELECTORS.home.hiddenProgressLabels`, and mounts the analytics and monitored-projects modals. It subscribes to `onLanguageChange()` to re-render labels and reset cached stats.
 
-Functions:
+| Function                                                              | Summary                                                      | Inputs               | Outputs                           | Side effects                                                                                                 |
+| --------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `resolveMostaqlUrl(value)` and `resolveMostaqlProjectUrl(value)`      | Normalize general and project URLs on `mostaql.com`.         | URL string or `null` | URL string or `null`              | Uses `resolvePlatformUrl()`.                                                                                 |
+| `injectDashboardStats(tracking)`                                      | Mounts the tools panel and both modals on the homepage.      | Tracking service     | `PlatformDisposer` or `undefined` | Removes injected elements and stops countdown timers on dispose.                                             |
+| `injectMonitoredProjects(tracking)`                                   | Ensures `#rasid-monitored-modal` is present.                 | Tracking service     | `PlatformDisposer` or `undefined` | Returns `undefined` when the modal already existed.                                                          |
+| `_injectAnalyticsModal()` and `_openAnalyticsModal()`                 | Build and open `#rasid-analytics-modal`.                     | None                 | Void                              | Triggers `_loadBidStats()` once until reset on error or language change.                                     |
+| `_injectMonitoredModal(tracking)` and `_openMonitoredModal(tracking)` | Build and open `#rasid-monitored-modal`.                     | Tracking service     | Void                              | Loads tracked projects sorted by descending `lastChecked`.                                                   |
+| `_loadBidStats()` and `_renderBidStats(stats)`                        | Fetch and render overall, 30-day, 24-hour, and countdown UI. | Status stats         | `Promise<void>` or void           | Renders up to 3 countdown columns for recent 24-hour bids with remaining time greater than `0`.              |
+| `_startSlotCountdowns()` and `_stopSlotCountdowns()`                  | Manage the 1-second `window.rasidCountdownsInterval` timer.  | None                 | Void                              | Updates remaining `HH:MM:SS` text and progress bar colors based on elapsed percentage (`25%`, `50%`, `85%`). |
 
-| Function                                                     | Purpose                                 | Inputs            | Outputs            | Side effects, errors, security                       |
-| ------------------------------------------------------------ | --------------------------------------- | ----------------- | ------------------ | ---------------------------------------------------- |
-| `createIcon()` / `createActionText()`                        | Build export button DOM.                | icon/text         | elements           | DOM helpers.                                         |
-| `setExportButtonContent()` / `setExportButtonLoadingState()` | Update export button UI.                | button and labels | `void`             | DOM updates.                                         |
-| `getFilenameFromUrl(urlStr)`                                 | Derives filename from URL path.         | URL string        | filename           | Fallback-safe helper.                                |
-| `sanitizeFile(name, fallback)`                               | Sanitizes filename segment.             | name, fallback    | string             | Removes invalid chars.                               |
-| `escapeHtml(value)` / `escapeHtmlValue(value, fallback?)`    | Escapes text for generated HTML report. | value             | string             | Prevents executable HTML injection.                  |
-| `resolveMostaqlExportUrl(value)`                             | Validates export URL.                   | URL string/null   | URL/null           | Mostaql host allowlist.                              |
-| `isSafeLocalAssetPath(value)`                                | Checks safe local asset path.           | string/null       | boolean            | Rejects unsafe path values.                          |
-| `resolveReportAssetUrl(localPath, remoteUrl)`                | Chooses safe local or remote asset URL. | local/remote      | URL/null           | Used in generated report assets.                     |
-| `injectMessageExporter(downloads)`                           | Mounts message export button.           | download service  | disposer/undefined | Exports chat/message data through ZIP download.      |
-| `injectProjectExporter(downloads)`                           | Mounts project export button.           | download service  | disposer/undefined | Exports project details through ZIP download.        |
-| `executeExportAll(downloads)`                                | Runs combined export.                   | download service  | `Promise<void>`    | Builds ZIP entries and requests background download. |
+### `src/platforms/mostaql/content/prompts.ts`
 
-## `src/platforms/mostaql/content/home.ts`
+This module provides prompt list, save, and modal editor helpers for the Mostaql project sidebar.
 
-Purpose: Mostaql home/dashboard injected analytics and monitored projects UI.
+| Function                                                | Summary                                            | Inputs                              | Outputs | Side effects                                                                   |
+| ------------------------------------------------------- | -------------------------------------------------- | ----------------------------------- | ------- | ------------------------------------------------------------------------------ |
+| `loadPrompts(services, callback)`                       | Lists prompt templates and invokes `callback`.     | Prompt services, callback           | Void    | Skips execution when `isContextValid()` is `false`.                            |
+| `savePrompt(services, promptData, callback?, onError?)` | Saves a prompt template via `services.save()`.     | Services, draft, callbacks          | Void    | Calls `onError` when context is invalid or saving fails.                       |
+| `createPromptModal(services, onSave?, existingPrompt?)` | Mounts `#mostaql-prompt-modal` in `document.body`. | Services, optional callback, prompt | Void    | Displays `AI_PROMPT_VARIABLES` help text. Alerts if title or content is empty. |
 
-Functions:
+### `src/platforms/mostaql/content/autofill.ts`
 
-| Function                                                                                             | Purpose                                 | Inputs           | Outputs            | Side effects                         |
-| ---------------------------------------------------------------------------------------------------- | --------------------------------------- | ---------------- | ------------------ | ------------------------------------ |
-| `resolveMostaqlUrl(value)` / `resolveMostaqlProjectUrl(value)`                                       | Normalize Mostaql URLs.                 | URL text         | URL/null           | Host/path safety.                    |
-| `injectDashboardStats(tracking)`                                                                     | Injects dashboard stats widget.         | tracking service | disposer/undefined | Adds DOM and loads bid status stats. |
-| `_injectAnalyticsModal()` / `_openAnalyticsModal()`                                                  | Creates/opens analytics modal.          | none             | `void`             | DOM modal behavior.                  |
-| `_injectMonitoredModal(tracking)` / `_openMonitoredModal(tracking)`                                  | Creates/opens monitored projects modal. | tracking service | `void`             | Reads tracked projects.              |
-| `_createMonitoredLoadingState()` / `_createMonitoredEmptyState()`                                    | Build monitored state elements.         | none             | element            | DOM helpers.                         |
-| `_createMonitoredMetaItem(icon, text)`                                                               | Builds metadata item.                   | icon/text        | list item          | Text rendering.                      |
-| `_createMonitoredProjectItem(job)`                                                                   | Builds monitored project card.          | tracked project  | element            | Creates project link.                |
-| `_loadMonitoredData(tracking)`                                                                       | Loads tracked projects into modal.      | tracking service | `Promise<void>`    | Repository read and DOM render.      |
-| `_createBidStatsBar(config)` / `_createBidStatsColumn(config)` / `_createBidStatsCountdownCard(bid)` | Build bid stats UI.                     | config/bid       | elements           | DOM rendering.                       |
-| `_renderBidStats(stats)`                                                                             | Renders bid stats.                      | status stats     | `void`             | DOM update.                          |
-| `_startSlotCountdowns()` / `_stopSlotCountdowns()`                                                   | Manage countdown timers.                | none             | `void`             | Timer side effects.                  |
-| `_loadBidStats()`                                                                                    | Loads bid status stats.                 | none             | `Promise<void>`    | Network through bid tracker module.  |
-| `injectMonitoredProjects(tracking)`                                                                  | Injects monitored projects widget.      | tracking service | disposer/undefined | Adds DOM and modal behavior.         |
+This module queues Mostaql autofill drafts from the quick bid button or direct AI provider mode.
 
-## `src/platforms/mostaql/content/prompts.ts`
+| Function                                                                      | Summary                                         | Inputs            | Outputs         | Side effects                                                   |
+| ----------------------------------------------------------------------------- | ----------------------------------------------- | ----------------- | --------------- | -------------------------------------------------------------- |
+| `handleQuickBidClick(proposals)`                                              | Reads the quick template, budget, and duration. | Proposal services | `Promise<void>` | Skips execution if context is invalid or `projectId` is empty. |
+| `queueProposalAutofill({ proposals, projectId, proposal, amount, duration })` | Persists a `mostaql` autofill draft.            | Draft fields      | `Promise<void>` | Defaults `amount` and `duration` to `0`.                       |
 
-Purpose: Mostaql page-side prompt modal helpers.
+### `src/platforms/mostaql/content/profile.ts`
 
-Functions:
+This module defines `injectProfileTools()`, which appends a `#mostaql-profile-tools` container with a single Arabic placeholder button to `.profile_card` or `#profile-sidebar` and returns a disposer.
 
-| Function                                                | Purpose                           | Inputs                              | Outputs | Side effects                        |
-| ------------------------------------------------------- | --------------------------------- | ----------------------------------- | ------- | ----------------------------------- |
-| `loadPrompts(services, callback)`                       | Loads prompts and calls callback. | prompt services, callback           | `void`  | Async repository read.              |
-| `savePrompt(services, promptData, callback?)`           | Saves prompt.                     | services, draft, optional callback  | `void`  | Async repository write.             |
-| `createPromptModal(services, onSave?, existingPrompt?)` | Creates prompt editor modal.      | services, callback, existing prompt | `void`  | DOM modal and prompt save behavior. |
+## Theme CSS variables
 
-## `src/platforms/mostaql/content/autofill.ts`
+`entrypoints/mostaql.content/style.css` defines 20 `--rasid-*` custom properties. Light mode sits under `:root`. Dark mode sits under `[data-bs-theme='dark']`, `[data-theme='dark']`, `html.dark`, and `body.dark`. System dark mode sits under `@media (prefers-color-scheme: dark)` when neither light attribute is set.
 
-Purpose: Mostaql quick bid/autofill helpers.
+| Variable                   | Light value                       | Dark value                       |
+| -------------------------- | --------------------------------- | -------------------------------- |
+| `--rasid-bg-card`          | `#ffffff`                         | `#28282a`                        |
+| `--rasid-bg-modal`         | `#ffffff`                         | `#232325`                        |
+| `--rasid-text-primary`     | `#171717`                         | `#ededed`                        |
+| `--rasid-text-secondary`   | `#525252`                         | `#a1a1a6`                        |
+| `--rasid-text-muted`       | `#737373`                         | `#85858b`                        |
+| `--rasid-border`           | `rgba(0, 0, 0, 0.08)`             | `rgba(255, 255, 255, 0.08)`      |
+| `--rasid-border-subtle`    | `rgba(0, 0, 0, 0.05)`             | `rgba(255, 255, 255, 0.05)`      |
+| `--rasid-btn-bg`           | `#f8f9fa`                         | `#323235`                        |
+| `--rasid-btn-color`        | `#262626`                         | `#ededed`                        |
+| `--rasid-btn-border`       | `rgba(0, 0, 0, 0.12)`             | `rgba(255, 255, 255, 0.1)`       |
+| `--rasid-btn-hover-bg`     | `#f0f2f5`                         | `#3b3b40`                        |
+| `--rasid-btn-hover-border` | `rgba(0, 0, 0, 0.2)`              | `rgba(255, 255, 255, 0.18)`      |
+| `--rasid-primary`          | `#2386c8`                         | `#2386c8`                        |
+| `--rasid-primary-hover`    | `#1c72ac`                         | `#389de0`                        |
+| `--rasid-primary-subtle`   | `rgba(35, 134, 200, 0.06)`        | `rgba(35, 134, 200, 0.1)`        |
+| `--rasid-status-danger`    | `#dc2626`                         | `#e5484d`                        |
+| `--rasid-status-success`   | `#16a34a`                         | `#4cc38a`                        |
+| `--rasid-progress-bg`      | `#edf0f3`                         | `#38383c`                        |
+| `--rasid-card-shadow`      | `0 1px 3px rgba(0, 0, 0, 0.05)`   | `0 2px 8px rgba(0, 0, 0, 0.3)`   |
+| `--rasid-modal-shadow`     | `0 16px 40px rgba(0, 0, 0, 0.15)` | `0 20px 48px rgba(0, 0, 0, 0.6)` |
 
-Functions:
+In `src/platforms/mostaql/content/home.ts`, the bid-stats error box references `var(--rasid-danger, #dc3545)` instead of `--rasid-status-danger`, so it always uses the `#dc3545` fallback.
 
-| Function                                                                      | Purpose                                             | Inputs            | Outputs         | Side effects                        |
-| ----------------------------------------------------------------------------- | --------------------------------------------------- | ----------------- | --------------- | ----------------------------------- |
-| `handleQuickBidClick(proposals)`                                              | Reads project context and queues proposal autofill. | proposal services | `Promise<void>` | Uses generated/quick proposal data. |
-| `queueProposalAutofill({ proposals, projectId, proposal, amount, duration })` | Queues Mostaql autofill draft.                      | proposal data     | `Promise<void>` | Writes queued autofill to storage.  |
+## Related documentation
 
-## `src/platforms/mostaql/content/profile.ts`
-
-Purpose: profile page tools.
-
-Functions:
-
-| Function               | Purpose                        | Inputs | Outputs | Side effects                             |
-| ---------------------- | ------------------------------ | ------ | ------- | ---------------------------------------- |
-| `injectProfileTools()` | Injects profile-related tools. | none   | `void`  | DOM mutation when profile targets exist. |
-
-Related docs:
-
-- [`../../09-content-scripts-and-platforms.md`](../../09-content-scripts-and-platforms.md)
-- [`../../18-adding-a-platform.md`](../../18-adding-a-platform.md)
+- [Content scripts and platforms](../../09-content-scripts-and-platforms.md)
+- [Adding a platform](../../18-adding-a-platform.md)
+- [Shared DOM, internationalization, network, parsing, and config source reference](shared-dom-network-utils.md)

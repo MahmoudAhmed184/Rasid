@@ -1,108 +1,91 @@
-# Source Reference: Features - Proposals, Backup, Settings
+# Proposals, backup, and settings source reference
 
-Runtime context: background proposal generation, dashboard prompt/settings/backup UI, platform content scripts.
+This reference describes `src/features/proposals`, `src/features/backup`, and `src/features/settings` at commit `c6bc9ec` and version `v1.3.1` as of 2026-12-22. These modules run in the background service worker, the dashboard pages, and the marketplace content scripts.
 
-## Proposal Generation
+## Proposal generation
 
 ### `src/features/proposals/generate-proposal.ts`
 
-Purpose: chooses bridge or direct proposal generation based on settings.
+This module chooses the ChatGPT bridge or direct AI provider mode from the stored settings.
 
-Functions:
+| Function                                      | Summary                                                            | Inputs                                                                                    | Outputs                    | Side effects, errors, and security                                                                                                                                                                                                                           |
+| --------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `generateProposal(deps, templateId, context)` | Resolves the settings and template, then dispatches generation.    | Settings storage, template catalog, optional providers or `loadProviders`, ID, AI context | `GenerateProposalResponse` | Reads settings and prompts. Returns an error for an unknown template. Falls back to the ChatGPT bridge if `aiExecutionMode` is not `'direct'` or `WXT_ENABLE_UNSAFE_DIRECT_AI` is not `'true'`. Returns an error if the provider host permission is missing. |
+| `createProposalGenerator(deps)`               | Wraps `generateProposal()` in an object that exposes `generate()`. | Generator dependencies                                                                    | `ProposalGenerator`        | No side effects occur until `generate()` runs.                                                                                                                                                                                                               |
 
-| Function                                      | Purpose                                                                    | Inputs                                                                             | Outputs                    | Side effects, errors, security                                                                                                                   |
-| --------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `generateProposal(deps, templateId, context)` | Resolves settings/template and dispatches to bridge or unsafe direct mode. | settings repository, template catalog, optional providers, template ID, AI context | `GenerateProposalResponse` | Reads settings/prompts; returns error for unknown template; falls back to bridge when unsafe direct flag or provider host permission is missing. |
-| `createProposalGenerator(deps)`               | Wraps `generateProposal()` in a service object.                            | dependencies                                                                       | `ProposalGenerator`        | No side effects until `generate()` is called.                                                                                                    |
+The `generateProposal()` function dynamically imports `ai-provider-host-permissions.ts` and `generate-direct-proposal.ts` only when direct AI provider mode is active.
 
 ### `src/features/proposals/generate-bridge-proposal.ts`
 
-Purpose: renders a bridge-mode prompt.
+This module renders a prompt for the ChatGPT bridge. It sets `MAX_BRIDGE_PROMPT_LENGTH` to `20_000`.
 
-Functions:
-
-| Function                        | Purpose                          | Inputs                                                   | Outputs                           | Side effects, errors, security                                                    |
-| ------------------------------- | -------------------------------- | -------------------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------- |
-| `generateBridgeProposal(input)` | Creates ChatGPT bridge response. | settings with `aiChatUrl`, resolved template, AI context | bridge `GenerateProposalResponse` | Normalizes ChatGPT URL; includes trusted instruction section and rendered prompt. |
+| Function                        | Summary                           | Inputs                                                   | Outputs                           | Side effects, errors, and security                                                                                                                                   |
+| ------------------------------- | --------------------------------- | -------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `generateBridgeProposal(input)` | Builds a ChatGPT bridge response. | Settings with `aiChatUrl`, resolved template, AI context | Bridge `GenerateProposalResponse` | Normalizes `aiChatUrl` with `normalizeAiChatUrl()`. Joins the Arabic trusted-instruction header, system prompt, and user prompt, then slices to `20_000` characters. |
 
 ### `src/features/proposals/generate-direct-proposal.ts`
 
-Purpose: calls selected direct provider adapter.
+This module invokes the selected provider adapter for direct AI provider mode. It defines two constants:
 
-Constants:
+- `DEFAULT_DIRECT_PROPOSAL_MAX_OUTPUT_TOKENS` is `900`.
+- `DEFAULT_DIRECT_PROPOSAL_TEMPERATURE` is `0.4`.
 
-- `DEFAULT_DIRECT_PROPOSAL_MAX_OUTPUT_TOKENS = 900`
-- `DEFAULT_DIRECT_PROPOSAL_TEMPERATURE = 0.4`
-
-Functions:
-
-| Function                              | Purpose                                                                                | Inputs                                 | Outputs                                 | Side effects, errors, security                                                     |
-| ------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------- |
-| `generateDirectProposal(deps, input)` | Validates direct settings, renders prompt, calls provider, returns generated proposal. | providers, settings, template, context | direct/error `GenerateProposalResponse` | Requires API key/model; catches provider errors through `formatAiProviderError()`. |
+| Function                              | Summary                                                                       | Inputs                                 | Outputs                                    | Side effects, errors, and security                                                                                                                                     |
+| ------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `generateDirectProposal(deps, input)` | Validates the API key, model, and provider, then calls `provider.generate()`. | Providers, settings, template, context | Direct or error `GenerateProposalResponse` | Requires a non-empty `aiApiKey` and `aiModel`. Uses `createAiProviderRegistry()` if `deps.providers` is omitted. Formats thrown errors with `formatAiProviderError()`. |
 
 ### `src/features/proposals/ai-provider-host-permissions.ts`
 
-Purpose: unsafe direct-AI optional host permission helper.
-
-Exports:
+This module re-exports optional host permission helpers from `src/shared/browser/permissions.ts`. It defines no functions of its own. The module exports these symbols:
 
 - `AI_PROVIDER_HOST_PERMISSIONS`
-- `isUnsafeDirectAiEnabled()`
-- `getAiProviderHostPermission()`
-- `hasAiProviderHostPermission()`
-- `requestAiProviderHostPermission()`
+- `getAiProviderHostPermission`
+- `getChatBridgeHostPermission`
+- `hasAiProviderHostPermission`
+- `hasChatBridgePermission`
+- `isUnsafeDirectAiEnabled`
+- `requestAiProviderHostPermission`
+- `requestChatBridgePermission`
 
-Functions:
+See [Shared browser and storage source reference](shared-browser-storage.md) for the implementation details of each helper.
 
-| Function                                      | Purpose                                | Inputs      | Outputs            | Side effects, errors, security                            |
-| --------------------------------------------- | -------------------------------------- | ----------- | ------------------ | --------------------------------------------------------- |
-| `isUnsafeDirectAiEnabled()`                   | Checks unsafe direct-AI build flag.    | none        | boolean            | Reads `import.meta.env.WXT_ENABLE_UNSAFE_DIRECT_AI`.      |
-| `getAiProviderHostPermission(providerId)`     | Maps provider to optional origin.      | provider ID | origin string      | Pure lookup.                                              |
-| `hasAiProviderHostPermission(providerId)`     | Checks granted optional provider host. | provider ID | `Promise<boolean>` | Uses `browser.permissions.contains`; false if absent.     |
-| `requestAiProviderHostPermission(providerId)` | Requests optional provider host.       | provider ID | `Promise<boolean>` | Uses `browser.permissions.request`; false if unsupported. |
-
-## Prompt Templates
+## Prompt templates
 
 ### `src/features/proposals/prompt-template-registry.ts`
 
-Purpose: converts `AiRequestContext` into trusted system/user prompt text.
+This module converts an `AiRequestContext` object into separate trusted system text and untrusted user text.
 
-Functions:
-
-| Function                                  | Purpose                                       | Inputs                    | Outputs              | Side effects, errors, security                    |
-| ----------------------------------------- | --------------------------------------------- | ------------------------- | -------------------- | ------------------------------------------------- |
-| `cleanText(value)`                        | Normalizes string fields.                     | unknown                   | string               | Trims strings, returns empty otherwise.           |
-| `wrapUntrustedField(field, value)`        | Delimits platform-provided data.              | prompt variable, value    | string               | Adds untrusted markers; empty values stay empty.  |
-| `joinTags(tags)`                          | Converts tag input to string.                 | string/string[]/undefined | string               | Trims and filters.                                |
-| `joinAttachments(attachments)`            | Converts attachment metadata to display text. | attachments               | string               | Uses names only, not URLs.                        |
-| `interpolate(template, values)`           | Replaces `{variable}` tokens.                 | template, values          | string               | Unknown variables become empty strings.           |
-| `buildPromptVariables(context)`           | Builds wrapped variable map.                  | AI context                | variable map         | Treats all platform data as untrusted.            |
-| `renderPromptTemplate(template, context)` | Produces normalized AI prompt.                | template record, context  | `NormalizedAiPrompt` | Separates system/user text and returns variables. |
+| Function                                  | Summary                                                    | Inputs                          | Outputs              | Side effects, errors, and security                                                                          |
+| ----------------------------------------- | ---------------------------------------------------------- | ------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `cleanText(value)`                        | Normalizes unknown values into trimmed strings.            | Unknown value                   | String               | Returns an empty string for non-string inputs.                                                              |
+| `sanitizeUntrustedDelimiters(value)`      | Replaces injected untrusted-section marker tokens.         | String                          | String               | Replaces `[[BEGIN_UNTRUSTED_...]]` and `[[END_UNTRUSTED_...]]` case-insensitively with `[redacted-marker]`. |
+| `wrapUntrustedField(field, value)`        | Wraps marketplace text in untrusted delimiters.            | Prompt variable name and string | String               | Returns an empty string if `value` is empty. Calls `sanitizeUntrustedDelimiters()` before wrapping.         |
+| `joinTags(tags)`                          | Converts tag strings or string arrays into one string.     | String, string array, or none   | String               | Trims entries, drops empty entries, and joins with `, `.                                                    |
+| `joinAttachments(attachments)`            | Formats attachment names for display in prompts.           | Attachment array or none        | String               | Uses attachment names only and omits URLs. Substitutes `مرفق <index>` when a name is empty.                 |
+| `interpolate(template, values)`           | Replaces `{variable}` placeholders in a template string.   | Template and value map          | String               | Uses `Object.hasOwn()` on lowercase keys. Unknown placeholders become empty strings.                        |
+| `buildPromptVariables(context)`           | Builds the wrapped map of 18 prompt variables.             | `AiRequestContext`              | Variable map         | Wraps every marketplace field as untrusted.                                                                 |
+| `renderPromptTemplate(template, context)` | Produces a `NormalizedAiPrompt` with isolated system text. | Template record and AI context  | `NormalizedAiPrompt` | Keeps `system` separate from interpolated `user` text and returns the wrapped `variables` map.              |
 
 ### `src/features/proposals/proposal-template-catalog.ts`
 
-Purpose: resolves stored prompt templates to AI prompt records.
+This module resolves a stored prompt template ID into a `ResolvedProposalTemplate`.
 
-Functions:
-
-| Function                                               | Purpose                                                  | Inputs                    | Outputs                   | Side effects, errors, security                    |
-| ------------------------------------------------------ | -------------------------------------------------------- | ------------------------- | ------------------------- | ------------------------------------------------- |
-| `resolvePromptTemplate(templates, templateId)`         | Selects requested template or default proposal template. | template list, ID         | prompt or `null`          | Pure selection.                                   |
-| `toPromptTemplateRecord(template, sharedSystemPrompt)` | Converts stored prompt to AI template record.            | prompt, system prompt     | prompt record             | Uses shared system prompt as trusted system text. |
-| `createProposalTemplateCatalog(storage)`               | Creates catalog service.                                 | storage with `getPrompts` | `ProposalTemplateCatalog` | Reads stored prompts and falls back to defaults.  |
+| Function                                               | Summary                                                       | Inputs                    | Outputs                   | Side effects, errors, and security                             |
+| ------------------------------------------------------ | ------------------------------------------------------------- | ------------------------- | ------------------------- | -------------------------------------------------------------- |
+| `resolvePromptTemplate(templates, templateId)`         | Selects the matching template or `default_proposal`.          | Template list and ID      | Prompt or `null`          | Pure lookup with no side effects.                              |
+| `toPromptTemplateRecord(template, sharedSystemPrompt)` | Converts a stored prompt into a `PromptTemplateRecord`.       | Prompt and system prompt  | `PromptTemplateRecord`    | Omits `system` when `sharedSystemPrompt` is empty.             |
+| `createProposalTemplateCatalog(storage)`               | Creates a `ProposalTemplateCatalog` backed by `getPrompts()`. | Storage with `getPrompts` | `ProposalTemplateCatalog` | Falls back to `DEFAULT_PROMPTS` when stored prompts are empty. |
 
 ### `src/features/proposals/prompt-repository.ts`
 
-Purpose: CRUD repository for prompt templates.
+This module provides create, read, update, and delete access to prompt templates in extension storage.
 
-Functions:
+| Function                          | Summary                             | Inputs             | Outputs            | Side effects, errors, and security                                                      |
+| --------------------------------- | ----------------------------------- | ------------------ | ------------------ | --------------------------------------------------------------------------------------- |
+| `clonePrompt(prompt)`             | Returns a shallow copy of a prompt. | `PromptTemplate`   | `PromptTemplate`   | Prevents shared mutable references.                                                     |
+| `createPromptRepository(storage)` | Creates a prompt repository.        | `ExtensionStorage` | `PromptRepository` | Reads and writes `prompts`. Generates IDs with `crypto.randomUUID()` for new templates. |
 
-| Function                          | Purpose                   | Inputs            | Outputs            | Side effects, errors, security                                  |
-| --------------------------------- | ------------------------- | ----------------- | ------------------ | --------------------------------------------------------------- |
-| `clonePrompt(prompt)`             | Copies prompt object.     | prompt            | prompt             | Avoids reference reuse.                                         |
-| `createPromptRepository(storage)` | Builds prompt repository. | extension storage | `PromptRepository` | Reads/writes `prompts`; uses `crypto.randomUUID()` for new IDs. |
-
-Repository methods:
+The repository exposes these methods:
 
 - `list()`
 - `getById(id)`
@@ -111,15 +94,13 @@ Repository methods:
 
 ### `src/features/proposals/proposal-repository.ts`
 
-Purpose: proposal template, pending bridge prompt, and autofill draft repository.
+This module manages the quick proposal template, the pending ChatGPT bridge prompt, and queued platform autofill drafts.
 
-Functions:
+| Function                                    | Summary                                                                         | Inputs                              | Outputs              | Side effects, errors, and security                                                                                             |
+| ------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `createProposalRepository(storage, client)` | Creates a repository over extension storage and `createProposalStateStorage()`. | `ExtensionStorage`, `StorageClient` | `ProposalRepository` | Registers `browser.storage.onChanged` listeners limited to the `local` namespace for pending bridge prompts and autofill keys. |
 
-| Function                                    | Purpose                                                                       | Inputs                              | Outputs              | Side effects, errors, security                                                                         |
-| ------------------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------ |
-| `createProposalRepository(storage, client)` | Builds proposal repository over extension storage and proposal-state storage. | `ExtensionStorage`, `StorageClient` | `ProposalRepository` | Registers storage change listeners for pending bridge prompts; reads/writes autofill and bridge state. |
-
-Repository methods:
+The repository exposes these methods:
 
 - `getQuickTemplate()`
 - `setQuickTemplate(template)`
@@ -130,53 +111,40 @@ Repository methods:
 - `getQueuedAutofill(platformId)`
 - `queueAutofill(draft)`
 - `clearQueuedAutofill(platformId)`
+- `onQueuedAutofillChanged(platformId, listener)`
 
 ### `src/features/proposals/proposal-contract.ts`
 
-Purpose: runtime proposal request/response types.
-
-Exports:
+This module defines the runtime proposal request and response types. It defines no functions. The module exports these types:
 
 - `GenerateProposalRequest`
-- `GenerateProposalResponse`
-
-No functions.
+- `GenerateProposalResponse`, a union of error, direct mode, and bridge mode payloads
 
 ### `src/features/proposals/prompt-types.ts`
 
-Purpose: AI prompt template record type.
-
-Exports:
-
-- `PromptTemplateRecord`
-
-No functions.
+This module defines `PromptTemplateRecord` and re-exports `NormalizedAiPrompt` from `src/entities/ai/prompt.ts`. It defines no functions.
 
 ### `src/features/proposals/prompt-variables.ts`
 
-Purpose: feature-facing re-export of `AI_PROMPT_VARIABLES` and `AiPromptVariable` from `src/entities/ai/prompt.ts`. No functions are defined in this file.
+This module re-exports `AI_PROMPT_VARIABLES` and `AiPromptVariable` from `src/entities/ai/prompt.ts`. It defines no functions.
 
 ## Backup
 
 ### `src/features/backup/repository.ts`
 
-Purpose: backup export/import repository.
+This module exports and imports normalized snapshots of extension storage. It defines these constants:
 
-Constants:
+- `BACKUP_KEYS` contains `SNAPSHOT_KEYS`, `STORAGE_FIELDS.language`, and `PROPOSAL_STATE_KEYS`.
+- `BACKUP_SCHEMA_VERSION` is `1`.
+- `BACKUP_CONTENT_KEYS` matches `BACKUP_KEYS`.
 
-- `BACKUP_KEYS`
-- `BACKUP_SCHEMA_VERSION = 1`
-- `BACKUP_CONTENT_KEYS`
+| Function                                     | Summary                                                    | Inputs                                      | Outputs            | Side effects, errors, and security                                                                                                                                                                                                                  |
+| -------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hasRecognizedBackupContent(snapshot)`       | Checks whether the object has at least one recognized key. | Record object                               | Boolean            | Uses `Object.prototype.hasOwnProperty.call()`. Rejects unrelated JSON objects.                                                                                                                                                                      |
+| `assertSupportedBackup(snapshot)`            | Validates `schemaVersion` and recognized keys.             | Record object                               | Void or throws     | Accepts missing `schemaVersion`, `1`, or `'1'`. Throws on any other version or missing recognized content.                                                                                                                                          |
+| `createBackupRepository(client, aiSecrets?)` | Creates a `BackupRepository`.                              | `StorageClient` and optional secret clearer | `BackupRepository` | Export normalizes state, preserves valid `'ar'` or `'en'` language, and omits `pendingChatGptPrompt`. Import drops `runtime`, removes stale proposal keys, writes language to both `language` and `settings.language`, and calls `clearAiApiKey()`. |
 
-Functions:
-
-| Function                                     | Purpose                                          | Inputs                                     | Outputs            | Side effects, errors, security                                                                                                     |
-| -------------------------------------------- | ------------------------------------------------ | ------------------------------------------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `hasRecognizedBackupContent(snapshot)`       | Checks whether backup has recognized keys.       | object                                     | boolean            | Rejects unrelated JSON objects.                                                                                                    |
-| `assertSupportedBackup(snapshot)`            | Validates schema version and recognized content. | object                                     | throws/void        | Throws on unsupported version or invalid payload.                                                                                  |
-| `createBackupRepository(client, aiSecrets?)` | Builds backup repository.                        | storage client, optional AI secret clearer | `BackupRepository` | Export normalizes state and omits secret bridge prompt; import normalizes state, clears stale proposal keys, and clears AI secret. |
-
-Repository methods:
+The repository exposes these methods:
 
 - `exportAll()`
 - `importAll(snapshot)`
@@ -185,15 +153,14 @@ Repository methods:
 
 ### `src/features/settings/repository.ts`
 
-Purpose: simple repository wrapper around settings storage methods.
+This module wraps settings and language methods on `ExtensionStorage`.
 
-Functions:
+| Function                            | Summary                         | Inputs             | Outputs              | Side effects, errors, and security                                                        |
+| ----------------------------------- | ------------------------------- | ------------------ | -------------------- | ----------------------------------------------------------------------------------------- |
+| `createSettingsRepository(storage)` | Creates a `SettingsRepository`. | `ExtensionStorage` | `SettingsRepository` | Delegates `get()`, `save()`, `update()`, `getLanguage()`, and `setLanguage()` to storage. |
 
-| Function                            | Purpose                      | Inputs            | Outputs              | Side effects, errors, security                    |
-| ----------------------------------- | ---------------------------- | ----------------- | -------------------- | ------------------------------------------------- |
-| `createSettingsRepository(storage)` | Creates settings repository. | extension storage | `SettingsRepository` | Delegates `get`, `save`, and `update` to storage. |
+## Related documentation
 
-Related docs:
-
-- [`../../10-ai-proposals-and-chatgpt-bridge.md`](../../10-ai-proposals-and-chatgpt-bridge.md)
-- [`../../06-storage-and-state.md`](../../06-storage-and-state.md)
+- [AI proposals and ChatGPT bridge](../../10-ai-proposals-and-chatgpt-bridge.md)
+- [Storage and state](../../06-storage-and-state.md)
+- [Shared browser and storage source reference](shared-browser-storage.md)
