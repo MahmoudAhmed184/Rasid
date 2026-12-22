@@ -2,7 +2,11 @@ import type { StorageClient } from '../../browser/storage-client';
 import { STORAGE_FIELDS } from '../storage-keys';
 import type { TrackedProject } from '../../../entities/job/model';
 import { parseQualifiedProjectKey } from '../../../entities/job/identity';
-import { resolvePlatformId } from '../../../entities/platform/model';
+import {
+    inferSupportedPlatformIdFromUrl,
+    normalizeSupportedPlatformUrl,
+    resolvePlatformId,
+} from '../../../entities/platform/model';
 import {
     cloneAttachments,
     normalizeAttachments,
@@ -33,42 +37,50 @@ export function normalizeTrackedProjects(value: unknown): Record<string, Tracked
         return {};
     }
 
-    const trackedProjects = Object.entries(value)
-        .map(([storageKey, project]) => {
-            const record = isObject(project) ? project : {};
-            const url = normalizeText(record.url);
-            const keyIdentity = parseQualifiedProjectKey(storageKey);
-            const normalizedId = normalizeText(record.id) || keyIdentity?.id || storageKey;
+    const trackedProjects: Array<readonly [string, TrackedProject]> = [];
 
-            return [
-                storageKey,
-                {
-                    id: normalizedId,
-                    platformId: resolvePlatformId(record.platformId, {
-                        url,
+    for (const [storageKey, project] of Object.entries(value)) {
+        const record = isObject(project) ? project : {};
+        const safeUrl = normalizeSupportedPlatformUrl(normalizeText(record.url));
+
+        if (!safeUrl) {
+            continue;
+        }
+
+        const keyIdentity = parseQualifiedProjectKey(storageKey);
+        const normalizedId = normalizeText(record.id) || keyIdentity?.id || storageKey;
+        const urlPlatformId = inferSupportedPlatformIdFromUrl(safeUrl);
+
+        trackedProjects.push([
+            storageKey,
+            {
+                id: normalizedId,
+                platformId:
+                    urlPlatformId ??
+                    resolvePlatformId(record.platformId, {
+                        url: safeUrl,
                         fallback: keyIdentity?.platformId,
                     }),
-                    title: normalizeText(record.title),
-                    url,
-                    status: normalizeOptionalText(record.status),
-                    communications: normalizeOptionalText(record.communications),
-                    lastChecked: normalizeOptionalText(record.lastChecked),
-                    budget: normalizeOptionalText(record.budget),
-                    duration: normalizeOptionalText(record.duration),
-                    publishDate: normalizeOptionalText(record.publishDate),
-                    clientName: normalizeOptionalText(record.clientName),
-                    tags: normalizeOptionalText(record.tags),
-                    category: normalizeOptionalText(record.category),
-                    hiringRate: normalizeOptionalText(record.hiringRate),
-                    openProjects: normalizeOptionalText(record.openProjects),
-                    underwayProjects: normalizeOptionalText(record.underwayProjects),
-                    clientJoined: normalizeOptionalText(record.clientJoined),
-                    clientType: normalizeOptionalText(record.clientType),
-                    attachments: normalizeAttachments(record.attachments),
-                },
-            ] as const;
-        })
-        .filter(([, project]) => project.url.length > 0);
+                title: normalizeText(record.title),
+                url: safeUrl,
+                status: normalizeOptionalText(record.status),
+                communications: normalizeOptionalText(record.communications),
+                lastChecked: normalizeOptionalText(record.lastChecked),
+                budget: normalizeOptionalText(record.budget),
+                duration: normalizeOptionalText(record.duration),
+                publishDate: normalizeOptionalText(record.publishDate),
+                clientName: normalizeOptionalText(record.clientName),
+                tags: normalizeOptionalText(record.tags),
+                category: normalizeOptionalText(record.category),
+                hiringRate: normalizeOptionalText(record.hiringRate),
+                openProjects: normalizeOptionalText(record.openProjects),
+                underwayProjects: normalizeOptionalText(record.underwayProjects),
+                clientJoined: normalizeOptionalText(record.clientJoined),
+                clientType: normalizeOptionalText(record.clientType),
+                attachments: normalizeAttachments(record.attachments),
+            },
+        ] as const);
+    }
 
     return Object.fromEntries(trackedProjects);
 }

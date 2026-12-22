@@ -23,6 +23,22 @@ describe('job record normalization', () => {
         ['missing title', { id: '1', url: 'https://mostaql.com/project/1' }],
         ['missing id', { title: 'x', url: 'https://mostaql.com/project/1' }],
         ['unsupported URL', { id: '1', title: 'x', url: 'https://legacy.example/project/1' }],
+        [
+            'javascript URL with explicit platformId',
+            { id: '1', platformId: 'mostaql', title: 'x', url: 'javascript:alert(1)' },
+        ],
+        [
+            'untrusted URL with explicit platformId',
+            { id: '1', platformId: 'mostaql', title: 'x', url: 'https://evil.example/project/1' },
+        ],
+        [
+            'insecure http URL with explicit platformId',
+            { id: '1', platformId: 'mostaql', title: 'x', url: 'http://mostaql.com/project/1' },
+        ],
+        [
+            'mismatched platformId and URL host',
+            { id: '1', platformId: 'khamsat', title: 'x', url: 'https://mostaql.com/project/1' },
+        ],
         ['non object', null],
     ] as const)('rejects %s records', (_label, value) => {
         expect(normalizeJobRecord(value)).toBeNull();

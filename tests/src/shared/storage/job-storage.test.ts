@@ -34,6 +34,22 @@ describe('job storage normalization', () => {
         ['non object', null],
         ['missing title', { id: '1', url: 'https://mostaql.com/project/1' }],
         ['unsupported URL', { id: '1', title: 'x', url: 'https://example.com/project/1' }],
+        [
+            'javascript URL with explicit platformId',
+            { id: '1', platformId: 'mostaql', title: 'xss', url: 'javascript:alert(1)' },
+        ],
+        [
+            'untrusted host with explicit platformId',
+            { id: '1', platformId: 'mostaql', title: 'spoof', url: 'https://evil.example/1' },
+        ],
+        [
+            'mismatched platformId and host',
+            { id: '1', platformId: 'mostaql', title: 'mismatch', url: 'https://khamsat.com/1' },
+        ],
+        [
+            'insecure http URL with explicit platformId',
+            { id: '1', platformId: 'mostaql', title: 'http', url: 'http://mostaql.com/project/1' },
+        ],
     ] as const)('rejects %s values', (_label, value) => {
         expect(normalizeJob(value)).toBeNull();
     });
@@ -54,7 +70,7 @@ describe('job storage normalization', () => {
         ).toEqual(['3', '1']);
     });
 
-    it('merges jobs by qualified platform key without cross-platform collisions', () => {
+    it('merges jobs by qualified platform key without cross-platform collisions or undefined clobbering', () => {
         const merged = mergeJobs(
             [
                 {
@@ -63,6 +79,7 @@ describe('job storage normalization', () => {
                     title: 'old',
                     url: 'https://mostaql.com/project/1',
                     budget: '$100',
+                    description: 'Detailed brief',
                 },
             ],
             [
@@ -71,6 +88,8 @@ describe('job storage normalization', () => {
                     platformId: 'mostaql',
                     title: 'updated',
                     url: 'https://mostaql.com/project/1',
+                    budget: undefined,
+                    description: undefined,
                 },
                 {
                     id: '1',
@@ -85,10 +104,18 @@ describe('job storage normalization', () => {
         expect(merged.find((job) => job.platformId === 'mostaql')).toMatchObject({
             title: 'updated',
             budget: '$100',
+            description: 'Detailed brief',
         });
     });
 
-    it('returns undefined for empty attachment lists', () => {
+    it('returns undefined for empty or unsafe attachment lists', () => {
         expect(normalizeAttachments([{ name: 'bad' }])).toBeUndefined();
+        expect(
+            normalizeAttachments([
+                { name: 'xss', url: 'javascript:alert(1)' },
+                { name: 'off-origin', url: 'https://evil.example/file.pdf' },
+                { name: 'http', url: 'http://mostaql.com/file.pdf' },
+            ])
+        ).toBeUndefined();
     });
 });

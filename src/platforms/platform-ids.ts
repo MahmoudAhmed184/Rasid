@@ -3,6 +3,7 @@ export {
     inferPlatformIdFromUrl,
     inferSupportedPlatformIdFromUrl,
     isPlatformId,
+    normalizeSupportedPlatformUrl,
     PLATFORM_DISPLAY_NAMES,
     PLATFORM_IDS,
     resolvePlatformId,
