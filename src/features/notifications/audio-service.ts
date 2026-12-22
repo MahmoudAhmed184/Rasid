@@ -71,13 +71,14 @@ async function playSequence(
             const finish = () => {
                 if (!settled) {
                     settled = true;
+                    clearTimeout(fallbackTimer);
                     resolve();
                 }
             };
 
-            lastOscillator.onended = finish;
             // Guarantee playback promise resolution even if audio hardware is suspended or muted
-            setTimeout(finish, maxDurationMs + 100);
+            const fallbackTimer = setTimeout(finish, maxDurationMs + 100);
+            lastOscillator.onended = finish;
         });
     } finally {
         if (audioContext.state !== 'closed') {

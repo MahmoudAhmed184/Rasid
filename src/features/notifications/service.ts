@@ -153,6 +153,7 @@ export function createNotificationService(
         browser.notifications.onClicked.addListener((notificationId) => {
             void (async () => {
                 const payload = await storage.consumeNotificationPayload(notificationId);
+                await browser.notifications.clear?.(notificationId).catch(() => undefined);
                 const url = payload?.url ? normalizeNotificationUrl(payload.url) : null;
 
                 if (url) {
@@ -167,6 +168,7 @@ export function createNotificationService(
             browser.notifications.onButtonClicked?.addListener((notificationId) => {
                 void (async () => {
                     const payload = await storage.consumeNotificationPayload(notificationId);
+                    await browser.notifications.clear?.(notificationId).catch(() => undefined);
                     const url = payload?.url ? normalizeNotificationUrl(payload.url) : null;
 
                     if (url) {
@@ -212,16 +214,16 @@ export function createNotificationService(
             const notificationId = `rasid-${Date.now()}-${++notificationSequence}-${Math.random().toString(36).slice(2) || '0'}`;
             const payloadUrl = normalizeNotificationUrl(job.url);
 
-            const storePromise = payloadUrl
-                ? storage.storeNotificationPayload(notificationId, {
-                      url: payloadUrl,
-                      jobId: job.id,
-                      createdAt: new Date().toISOString(),
-                  })
-                : Promise.resolve();
+            if (payloadUrl) {
+                await storage.storeNotificationPayload(notificationId, {
+                    url: payloadUrl,
+                    jobId: job.id,
+                    createdAt: new Date().toISOString(),
+                });
+            }
 
             try {
-                const createPromise = browser.notifications.create(
+                await browser.notifications.create(
                     notificationId,
                     buildNotificationOptions(
                         import.meta.env.BROWSER === 'firefox'
@@ -239,11 +241,9 @@ export function createNotificationService(
                     )
                 );
 
-                await Promise.all([createPromise, storePromise]);
                 return notificationId;
             } catch (error) {
                 if (payloadUrl) {
-                    await storePromise.catch(() => undefined);
                     await storage.removeNotificationPayload(notificationId).catch(() => undefined);
                 }
                 throw error;
@@ -259,15 +259,15 @@ export function createNotificationService(
         const notificationId = `rasid-admin-${Date.now()}-${Math.random().toString(36).slice(2) || '0'}`;
         const payloadUrl = msg.url ? normalizeNotificationUrl(msg.url) : null;
 
-        const storePromise = payloadUrl
-            ? storage.storeNotificationPayload(notificationId, {
-                  url: payloadUrl,
-                  createdAt: new Date().toISOString(),
-              })
-            : Promise.resolve();
+        if (payloadUrl) {
+            await storage.storeNotificationPayload(notificationId, {
+                url: payloadUrl,
+                createdAt: new Date().toISOString(),
+            });
+        }
 
         try {
-            const createPromise = browser.notifications.create(
+            await browser.notifications.create(
                 notificationId,
                 buildNotificationOptions(
                     import.meta.env.BROWSER === 'firefox'
@@ -286,10 +286,8 @@ export function createNotificationService(
                           }
                 )
             );
-            await Promise.all([createPromise, storePromise]);
         } catch (error) {
             if (payloadUrl) {
-                await storePromise.catch(() => undefined);
                 await storage.removeNotificationPayload(notificationId).catch(() => undefined);
             }
             throw error;
@@ -303,7 +301,7 @@ export function createNotificationService(
         const notificationId = `rasid-test-${Date.now()}-${++notificationSequence}`;
         const payloadUrl = 'https://mostaql.com/projects';
 
-        const storePromise = storage
+        await storage
             .storeNotificationPayload(notificationId, {
                 url: payloadUrl,
                 jobId: 'test-job',
@@ -330,11 +328,9 @@ export function createNotificationService(
         );
 
         try {
-            const createPromise = browser.notifications.create(notificationId, options);
-            await Promise.all([createPromise, storePromise]);
+            await browser.notifications.create(notificationId, options);
             return notificationId;
         } catch (error) {
-            await storePromise.catch(() => undefined);
             await storage.removeNotificationPayload(notificationId).catch(() => undefined);
             throw error;
         }
