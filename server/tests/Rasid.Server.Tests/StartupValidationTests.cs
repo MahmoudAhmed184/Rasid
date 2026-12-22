@@ -52,6 +52,21 @@ public sealed class StartupValidationTests
     }
 
     [Fact]
+    public void Startup_Fails_WhenCrawlerJitterIsNegative()
+    {
+        using var factory = new RasidServerApplicationFactory(
+            settings: new Dictionary<string, string?>
+            {
+                ["AdminToken"] = "local-test-admin-token",
+                ["Crawler:JitterMaxMilliseconds"] = "-1"
+            });
+
+        var exception = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+
+        Assert.Contains("Crawler:JitterMaxMilliseconds must be greater than or equal to 0.", exception.ToString());
+    }
+
+    [Fact]
     public void Startup_Fails_WhenAdminTokenIsEmpty_InDevelopment()
     {
         using var factory = new RasidServerApplicationFactory(
