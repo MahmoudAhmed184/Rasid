@@ -61,6 +61,11 @@ public sealed class CrawlerOptionsValidator : IValidateOptions<CrawlerOptions>
             failures.Add("Crawler:PerDomainDelayMilliseconds must be greater than or equal to 0.");
         }
 
+        if (options.JitterMaxMilliseconds < 0)
+        {
+            failures.Add("Crawler:JitterMaxMilliseconds must be greater than or equal to 0.");
+        }
+
         if (options.RequestTimeoutSeconds < 1)
         {
             failures.Add("Crawler:RequestTimeoutSeconds must be greater than or equal to 1.");

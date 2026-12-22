@@ -1161,4 +1161,40 @@ describe('dashboard settings form', () => {
             });
         }
     });
+
+    it('activates the owning .tab-container when validation fails on a hidden tab', async () => {
+        const document = installSettingsDom();
+        const settingsTab = document.createElement('section');
+        settingsTab.id = 'settings-tab';
+        settingsTab.className = 'tab-container hidden';
+        settingsTab.hidden = true;
+        const tabButton = document.createElement('button');
+        tabButton.type = 'button';
+        tabButton.className = 'nav-item';
+        tabButton.setAttribute('aria-controls', 'settings-tab');
+        const clickSpy = vi.fn(() => {
+            settingsTab.classList.remove('hidden');
+            settingsTab.hidden = false;
+        });
+        tabButton.addEventListener('click', clickSpy);
+
+        const aiChatUrlField = document.getElementById('aiChatUrl') as HTMLInputElement;
+        aiChatUrlField.value = 'https://evil.example/';
+        settingsTab.appendChild(aiChatUrlField);
+        document.body.append(tabButton, settingsTab);
+
+        const repositories = createRepositories({
+            ...DEFAULT_SETTINGS,
+            aiChatUrl: 'https://evil.example/',
+        });
+        const form = createSettingsForm(document, { repositories });
+        form.bind();
+        form.apply(await repositories.settingsRepository.get());
+        aiChatUrlField.value = 'https://evil.example/';
+
+        document.getElementById('saveAllBtn')?.click();
+
+        await vi.waitFor(() => expect(clickSpy).toHaveBeenCalledOnce());
+        expect(repositories.settingsRepository.save).not.toHaveBeenCalled();
+    });
 });

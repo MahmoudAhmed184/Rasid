@@ -302,10 +302,11 @@ test.describe('Dashboard and UI screenshots across languages', () => {
                     adminMessages: [
                         {
                             id: 'msg-1',
-                            text: 'تم تحديث خوارزميات رصد المشاريع وتحسين أداء الإشعارات اللحظية.',
-                            link: 'https://github.com/rasid',
+                            message:
+                                'تم تحديث خوارزميات رصد المشاريع وتحسين أداء الإشعارات اللحظية.',
+                            url: 'https://github.com/rasid',
                             read: false,
-                            createdAt: new Date().toISOString(),
+                            receivedAt: new Date().toISOString(),
                         },
                     ],
                 });
@@ -313,6 +314,7 @@ test.describe('Dashboard and UI screenshots across languages', () => {
         });
         await popupPage.goto(`chrome-extension://${extensionId}/popup.html`);
         await popupPage.waitForLoadState('domcontentloaded');
+        await expect(popupPage.locator('#adminMessagesBanner')).toBeVisible();
         await popupPage.waitForTimeout(500);
         await popupPage.screenshot({ path: resolve(arDir, 'popup-admin-msg.png') });
         await popupPage.screenshot({ path: resolve(popupDir, '02-popup-admin-msg.png') });

@@ -223,6 +223,53 @@ describe('ZIP download creation', () => {
         });
     });
 
+    it('omits error entries when the archive is already at the total entry byte limit', async () => {
+        const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:zip');
+        const tenMiB = 'a'.repeat(10 * 1024 * 1024);
+
+        await expect(
+            createZipObjectUrl('full.zip', [
+                { name: 'part-1.bin', content: tenMiB },
+                { name: 'part-2.bin', content: tenMiB },
+                { name: 'part-3.bin', content: tenMiB },
+                { name: 'part-4.bin', content: tenMiB },
+                { name: 'part-5.bin', content: tenMiB },
+                { name: 'extra.pdf', url: 'https://evil.example/extra.pdf' },
+            ])
+        ).resolves.toMatchObject({
+            success: true,
+            objectUrl: 'blob:zip',
+        });
+
+        const blob = createObjectUrl.mock.calls[0]?.[0];
+        if (!(blob instanceof Blob)) {
+            throw new Error('Expected ZIP object URL to be created from a Blob.');
+        }
+
+        // Verify the error entry was skipped instead of overflowing MAX_TOTAL_ENTRY_BYTES.
+        const view = new DataView(await blob.arrayBuffer());
+        let entryDataBytes = 0;
+        let offset = 0;
+        let sawErrorEntry = false;
+        const decoder = new TextDecoder();
+
+        while (offset + 30 <= view.byteLength && view.getUint32(offset, true) === 0x04034b50) {
+            const compressedSize = view.getUint32(offset + 18, true);
+            const nameLength = view.getUint16(offset + 26, true);
+            const extraLength = view.getUint16(offset + 28, true);
+            const nameBytes = new Uint8Array(view.buffer, offset + 30, nameLength);
+            const name = decoder.decode(nameBytes);
+            if (name.endsWith('.error.txt')) {
+                sawErrorEntry = true;
+            }
+            entryDataBytes += compressedSize;
+            offset += 30 + nameLength + extraLength + compressedSize;
+        }
+
+        expect(sawErrorEntry).toBe(false);
+        expect(entryDataBytes).toBe(50 * 1024 * 1024);
+    });
+
     it('revokes object URLs through the platform URL API', () => {
         const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
 

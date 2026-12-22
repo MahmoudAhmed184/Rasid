@@ -449,6 +449,11 @@ async function createResolvedEntries(files: readonly ZipEntryInput[]): Promise<R
     function pushErrorEntry(entryName: string, message: string): void {
         const errorName = createUniqueName(`${entryName}.error.txt`, usedNames);
         const data = encoder.encode(`Skipped attachment: ${message}`);
+
+        if (totalBytes + data.byteLength > MAX_TOTAL_ENTRY_BYTES) {
+            return;
+        }
+
         totalBytes += data.byteLength;
         entries.push({
             name: errorName,

@@ -159,6 +159,28 @@ export function createSettingsForm(root: Document, options: SettingsFormOptions)
         return group;
     }
 
+    function ensureUnsafeDirectHelpText(): void {
+        if (!unsafeDirectAiEnabled) {
+            return;
+        }
+
+        const modeHelp = root.getElementById('aiExecutionModeHelp');
+        if (modeHelp instanceof HTMLElement && !modeHelp.dataset.unsafeDirectHelp) {
+            modeHelp.dataset.unsafeDirectHelp = 'true';
+            modeHelp.append(root.createElement('br'));
+            const strong = root.createElement('strong');
+
+            strong.textContent = 'Direct:';
+            modeHelp.append(strong);
+            appendText(
+                modeHelp,
+                getLanguage() === 'en'
+                    ? ' Unsafe side-build mode only. BYOK keys are exposed inside the browser context after granting host permission. Unrestricted Gemini keys stopped working on June 19, 2026. Restrict the key to the Gemini API.'
+                    : ' وضع غير آمن للبناءات الجانبية فقط. مفاتيح BYOK تكون مكشوفة داخل سياق المتصفح بعد منح صلاحية المضيف. مفاتيح Gemini غير المقيدة لم تعد تعمل منذ 19 يونيو 2026. قيّد المفتاح على Gemini API.'
+            );
+        }
+    }
+
     function renderUnsafeDirectAiControls(): void {
         if (!unsafeDirectAiEnabled || unsafeDirectControlsRendered) {
             return;
@@ -178,19 +200,7 @@ export function createSettingsForm(root: Document, options: SettingsFormOptions)
             modeSelect.append(directOption);
         }
 
-        const modeHelp = root.getElementById('aiExecutionModeHelp');
-        if (modeHelp instanceof HTMLElement && !modeHelp.dataset.unsafeDirectHelp) {
-            modeHelp.dataset.unsafeDirectHelp = 'true';
-            modeHelp.append(root.createElement('br'));
-            const strong = root.createElement('strong');
-
-            strong.textContent = 'Direct:';
-            modeHelp.append(strong);
-            appendText(
-                modeHelp,
-                ' وضع غير آمن للبناءات الجانبية فقط. مفاتيح BYOK تكون مكشوفة داخل سياق المتصفح بعد منح صلاحية المضيف، ومفاتيح Gemini غير المقيدة تتوقف عن العمل بعد 19 يونيو 2026.'
-            );
-        }
+        ensureUnsafeDirectHelpText();
 
         const mount = root.getElementById('aiDirectSettingsMount');
         if (!(mount instanceof HTMLElement)) {
@@ -395,28 +405,8 @@ export function createSettingsForm(root: Document, options: SettingsFormOptions)
         }
     }
 
-    function ensureUnsafeDirectHelpText(): void {
-        if (!unsafeDirectAiEnabled) {
-            return;
-        }
-
-        const modeHelp = root.getElementById('aiExecutionModeHelp');
-        if (modeHelp instanceof HTMLElement && !modeHelp.dataset.unsafeDirectHelp) {
-            modeHelp.dataset.unsafeDirectHelp = 'true';
-            modeHelp.append(root.createElement('br'));
-            const strong = root.createElement('strong');
-
-            strong.textContent = 'Direct:';
-            modeHelp.append(strong);
-            appendText(
-                modeHelp,
-                ' وضع غير آمن للبناءات الجانبية فقط. مفاتيح BYOK تكون مكشوفة داخل سياق المتصفح بعد منح صلاحية المضيف، ومفاتيح Gemini غير المقيدة تتوقف عن العمل بعد 19 يونيو 2026.'
-            );
-        }
-    }
-
     function activateTabForField(field: FormField): void {
-        const tabPanel = field.closest<HTMLElement>('.tab-content');
+        const tabPanel = field.closest<HTMLElement>('.tab-container');
         if (!tabPanel || !tabPanel.classList.contains('hidden')) {
             return;
         }
