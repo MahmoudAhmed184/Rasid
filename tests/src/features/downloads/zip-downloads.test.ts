@@ -212,6 +212,17 @@ describe('ZIP download creation', () => {
         expect(createObjectUrl).toHaveBeenCalledOnce();
     });
 
+    it('falls back to default archive filename for dot-only names', async () => {
+        vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:zip');
+
+        await expect(
+            createZipObjectUrl('..', [{ name: 'note.txt', content: 'hi' }])
+        ).resolves.toMatchObject({
+            success: true,
+            filename: 'rasid-export.zip',
+        });
+    });
+
     it('revokes object URLs through the platform URL API', () => {
         const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
 

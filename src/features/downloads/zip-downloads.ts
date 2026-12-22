@@ -101,6 +101,8 @@ function sanitizeDownloadFilename(filename: string): string {
         // eslint-disable-next-line no-control-regex -- Control characters are invalid in filenames.
         .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
         .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/^\.+|\.+$/g, '')
         .trim();
 
     return safeName || 'rasid-export.zip';
@@ -321,44 +323,42 @@ async function readFileEntry(
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), REMOTE_FETCH_TIMEOUT_MS);
 
-    let response: Response;
-
     try {
-        response = await fetch(url.href, {
+        const response = await fetch(url.href, {
             credentials: 'include',
             cache: 'no-store',
             referrerPolicy: 'no-referrer',
             signal: controller.signal,
         });
+
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+
+        const contentLength = parseContentLength(response.headers.get('content-length'));
+
+        if (contentLength !== null && contentLength > MAX_REMOTE_FILE_BYTES) {
+            throw new Error('Attachment exceeds the per-file export limit.');
+        }
+
+        if (contentLength !== null && contentLength > remainingBytes) {
+            throw new Error('Attachment exceeds the remaining archive size limit.');
+        }
+
+        const data = await response.arrayBuffer();
+
+        if (data.byteLength > MAX_REMOTE_FILE_BYTES) {
+            throw new Error('Attachment exceeds the per-file export limit.');
+        }
+
+        if (data.byteLength > remainingBytes) {
+            throw new Error('Attachment exceeds the remaining archive size limit.');
+        }
+
+        return data;
     } finally {
         clearTimeout(timeoutId);
     }
-
-    if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-    }
-
-    const contentLength = parseContentLength(response.headers.get('content-length'));
-
-    if (contentLength !== null && contentLength > MAX_REMOTE_FILE_BYTES) {
-        throw new Error('Attachment exceeds the per-file export limit.');
-    }
-
-    if (contentLength !== null && contentLength > remainingBytes) {
-        throw new Error('Attachment exceeds the remaining archive size limit.');
-    }
-
-    const data = await response.arrayBuffer();
-
-    if (data.byteLength > MAX_REMOTE_FILE_BYTES) {
-        throw new Error('Attachment exceeds the per-file export limit.');
-    }
-
-    if (data.byteLength > remainingBytes) {
-        throw new Error('Attachment exceeds the remaining archive size limit.');
-    }
-
-    return data;
 }
 
 async function createResolvedEntries(files: readonly ZipEntryInput[]): Promise<ResolvedZipEntry[]> {
