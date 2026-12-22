@@ -84,7 +84,11 @@ export interface MonitoringStorageModule {
         jobs: JobRecord[]
     ): Promise<IngestedJobsResult>;
     mergeRecentJobs(jobs: JobRecord[]): Promise<JobRecord[]>;
-    touchLastCheck(runtime: RuntimeState, reason: string): Promise<ExtensionStats>;
+    touchLastCheck(
+        runtime: RuntimeState,
+        reason: string,
+        options?: { readonly skipRuntimeWrite?: boolean }
+    ): Promise<ExtensionStats>;
 }
 
 export function createMonitoringStorage(client: StorageClient): MonitoringStorageModule {
@@ -152,18 +156,24 @@ export function createMonitoringStorage(client: StorageClient): MonitoringStorag
             await client.set({ [STORAGE_FIELDS.recentJobs]: recentJobs });
             return recentJobs;
         },
-        async touchLastCheck(runtime, reason) {
+        async touchLastCheck(runtime, reason, options) {
             const response = await client.get(STORAGE_FIELDS.stats);
             const stats = resetDailyStats(normalizeStats(response[STORAGE_FIELDS.stats]));
             stats.lastCheck = new Date().toISOString();
 
-            await client.set({
-                [STORAGE_FIELDS.stats]: stats,
-                [STORAGE_FIELDS.runtime]: {
-                    ...runtime,
-                    lastPollingReason: reason,
-                },
-            });
+            if (options?.skipRuntimeWrite) {
+                await client.set({
+                    [STORAGE_FIELDS.stats]: stats,
+                });
+            } else {
+                await client.set({
+                    [STORAGE_FIELDS.stats]: stats,
+                    [STORAGE_FIELDS.runtime]: {
+                        ...runtime,
+                        lastPollingReason: reason,
+                    },
+                });
+            }
 
             return stats;
         },

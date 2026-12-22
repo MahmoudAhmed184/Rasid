@@ -436,13 +436,15 @@ describe('dashboard settings form', () => {
                     origins: ['https://generativelanguage.googleapis.com/*'],
                 })
             );
-            expect(repositories.settingsRepository.save).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    aiExecutionMode: 'direct',
-                    aiProvider: 'gemini',
-                    aiModel: 'gemini-test',
-                    aiApiKey: 'sk-test',
-                })
+            await vi.waitFor(() =>
+                expect(repositories.settingsRepository.save).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        aiExecutionMode: 'direct',
+                        aiProvider: 'gemini',
+                        aiModel: 'gemini-test',
+                        aiApiKey: 'sk-test',
+                    })
+                )
             );
         } finally {
             Object.defineProperty(browser.permissions, 'request', {
@@ -1112,6 +1114,46 @@ describe('dashboard settings form', () => {
             );
             expect(backgroundMessages.requestReconnectSignalR).not.toHaveBeenCalled();
             expect(backgroundMessages.requestDisconnectSignalR).not.toHaveBeenCalled();
+        } finally {
+            Object.defineProperty(browser.permissions, 'contains', {
+                configurable: true,
+                value: originalContains,
+            });
+        }
+    });
+
+    it('ignores required .form-control fields inside #promptModal when validating settings', async () => {
+        const { browser } = await import('wxt/browser');
+        const originalContains = browser.permissions.contains;
+
+        try {
+            Object.defineProperty(browser.permissions, 'contains', {
+                configurable: true,
+                value: vi.fn(async () => true),
+            });
+
+            const document = installSettingsDom();
+            const modal = document.createElement('div');
+            modal.id = 'promptModal';
+            modal.className = 'hidden';
+            const modalInput = document.createElement('input');
+            modalInput.id = 'promptTitle';
+            modalInput.className = 'form-control';
+            modalInput.required = true;
+            modalInput.setCustomValidity('required');
+            modal.appendChild(modalInput);
+            document.body.appendChild(modal);
+
+            const repositories = createRepositories(DEFAULT_SETTINGS);
+            const form = createSettingsForm(document, { repositories });
+            form.bind();
+            form.apply(await repositories.settingsRepository.get());
+
+            document.getElementById('saveAllBtn')?.click();
+
+            await vi.waitFor(() =>
+                expect(repositories.settingsRepository.save).toHaveBeenCalledOnce()
+            );
         } finally {
             Object.defineProperty(browser.permissions, 'contains', {
                 configurable: true,

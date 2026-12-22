@@ -34,6 +34,11 @@ public sealed class JobScraperOptionsValidator : IValidateOptions<JobScraperOpti
             failures.Add("JobScraper:KhamsatPublishFreshnessHours must be greater than or equal to 1.");
         }
 
+        if (options.SeenJobRetentionDays < 1)
+        {
+            failures.Add("JobScraper:SeenJobRetentionDays must be greater than or equal to 1.");
+        }
+
         if (string.IsNullOrWhiteSpace(options.DbPath))
         {
             failures.Add("JobScraper:DbPath must not be empty.");
@@ -87,6 +92,11 @@ public sealed class BrowserExtensionCorsOptionsValidator(IHostEnvironment enviro
         if (options.AllowedOrigins.Any(string.IsNullOrWhiteSpace))
         {
             failures.Add("Cors:AllowedOrigins cannot contain empty origins.");
+        }
+
+        if (options.AllowedOrigins.Any(static origin => string.Equals(origin?.Trim(), "*", StringComparison.Ordinal)))
+        {
+            failures.Add("Cors:AllowedOrigins cannot contain wildcard '*' when credentials are enabled.");
         }
 
         if (options.Mode == CorsPolicyMode.AllowConfiguredOrigins && options.AllowedOrigins.Length == 0)

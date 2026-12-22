@@ -21,7 +21,7 @@ const SVG_BLOCK_PATTERN = /<svg\b[\s\S]*?<\/svg\s*>/gi;
 const COMMENT_PATTERN = /<!--[\s\S]*?-->/g;
 const NOSCRIPT_BLOCK_PATTERN = /<noscript\b[\s\S]*?<\/noscript\s*>/gi;
 const IFRAME_BLOCK_PATTERN = /<iframe\b[\s\S]*?<\/iframe\s*>/gi;
-const MEDIA_BLOCK_PATTERN = /<(?:video|audio|canvas)\b[\s\S]*?<\/(?:video|audio|canvas)\s*>/gi;
+const MEDIA_BLOCK_PATTERN = /<(video|audio|canvas)\b[\s\S]*?<\/\1\s*>/gi;
 const LINK_TAG_PATTERN = /<link\b[^>]*\/?>/gi;
 const IMG_TAG_PATTERN = /<img\b[^>]*\/?>/gi;
 
@@ -36,6 +36,8 @@ export function pruneHtmlForParsing(html: string): string {
     }
 
     return html
+        .replace(SCRIPT_BLOCK_PATTERN, '')
+        .replace(UNCLOSED_SCRIPT_PATTERN, '')
         .replace(COMMENT_PATTERN, '')
         .replace(SCRIPT_BLOCK_PATTERN, '')
         .replace(UNCLOSED_SCRIPT_PATTERN, '')

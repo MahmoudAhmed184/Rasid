@@ -66,17 +66,20 @@ builder.Services.AddSignalR(options =>
     options.HandshakeTimeout = TimeSpan.FromSeconds(15);
 });
 
-// Rate Limiter
+// Rate Limiter (partitioned per client IP so one caller cannot exhaust another's quota)
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddFixedWindowLimiter(AdminBroadcastEndpoints.RateLimitPolicy, limiterOptions =>
-    {
-        limiterOptions.PermitLimit = 5;
-        limiterOptions.Window = TimeSpan.FromMinutes(1);
-        limiterOptions.QueueLimit = 0;
-        limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-    });
+    options.AddPolicy(AdminBroadcastEndpoints.RateLimitPolicy, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: static _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+            }));
 });
 
 // CORS
@@ -119,7 +122,15 @@ builder.Services.AddHttpClient("RasidCrawler")
         options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
         options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(Math.Max(30, timeoutSeconds * 2));
         options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(timeoutSeconds * (maxRetries + 1) + 15);
-        options.Retry.MaxRetryAttempts = maxRetries;
+        if (maxRetries == 0)
+        {
+            options.Retry.MaxRetryAttempts = 1;
+            options.Retry.ShouldHandle = static _ => ValueTask.FromResult(false);
+        }
+        else
+        {
+            options.Retry.MaxRetryAttempts = maxRetries;
+        }
         options.Retry.BackoffType = Polly.DelayBackoffType.Exponential;
         options.Retry.UseJitter = true;
     });

@@ -52,9 +52,10 @@ public sealed class KhamsatPlatformScraper : JobPlatformScraperBase
         {
             var titleLink = row.QuerySelector(".details-head a[href*='/community/requests/']");
             var href = titleLink?.GetAttribute("href");
-            var match = RequestIdRegex.Match(href ?? string.Empty);
+            var resolvedUrl = ResolvePlatformUrl(BaseUrl, "khamsat.com", href);
+            var match = RequestIdRegex.Match(resolvedUrl ?? string.Empty);
 
-            if (!match.Success || !seenIds.Add(match.Groups[1].Value))
+            if (resolvedUrl is null || !match.Success || !seenIds.Add(match.Groups[1].Value))
             {
                 continue;
             }
@@ -69,7 +70,7 @@ public sealed class KhamsatPlatformScraper : JobPlatformScraperBase
                 Title: CleanText(titleLink?.TextContent),
                 Budget: string.Empty,
                 Time: CleanText(timeNode?.TextContent),
-                Url: AbsoluteUrl(BaseUrl, href),
+                Url: resolvedUrl,
                 Poster: NullIfEmpty(authorNode?.TextContent),
                 LastInteractionAt: NullIfEmpty(timeNode?.GetAttribute("title"))));
         }
@@ -81,13 +82,13 @@ public sealed class KhamsatPlatformScraper : JobPlatformScraperBase
         JobListing listing,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(listing.Url) ||
-            !listing.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+        var validatedUrl = ResolvePlatformUrl(BaseUrl, "khamsat.com", listing.Url);
+        if (validatedUrl is null)
         {
             return ScrapeResult<JobDetails>.Skipped("Listing URL is missing or invalid.");
         }
 
-        var documentResult = await LoadDocumentAsync(listing.Url, cancellationToken);
+        var documentResult = await LoadDocumentAsync(validatedUrl, cancellationToken);
         if (!documentResult.IsSuccess || documentResult.Value is null)
         {
             return documentResult.WithoutValue<JobDetails>();
@@ -136,7 +137,7 @@ public sealed class KhamsatPlatformScraper : JobPlatformScraperBase
         {
             foreach (var valueNode in sidebar.QuerySelectorAll("span[title]"))
             {
-                if (!HasPublishDateLabelNearby(valueNode))
+                if (!HasPublishDateLabelNearby(valueNode, sidebar))
                 {
                     continue;
                 }
@@ -148,12 +149,18 @@ public sealed class KhamsatPlatformScraper : JobPlatformScraperBase
         return null;
     }
 
-    private static bool HasPublishDateLabelNearby(IElement valueNode)
+    private static bool HasPublishDateLabelNearby(IElement valueNode, IElement sidebarBoundary)
     {
         var current = valueNode.ParentElement;
 
-        for (var depth = 0; current is not null && depth < 4; depth += 1)
+        for (var depth = 0; current is not null && !ReferenceEquals(current, sidebarBoundary) && depth < 4; depth += 1)
         {
+            if (string.Equals(current.Id, "sidebar", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(current.Id, "community_sidebar", StringComparison.OrdinalIgnoreCase))
+            {
+                break;
+            }
+
             if (CleanText(current.TextContent).Contains("تاريخ النشر", StringComparison.Ordinal))
             {
                 return true;

@@ -12,6 +12,7 @@
     padding: 6px;
     border-radius: 8px;
     background: #0a0a0a;
+    color: #f8fafc;
     border: 1px solid #282828;
     box-shadow: 0 16px 32px rgba(0, 0, 0, 0.6);
     z-index: 1000;
@@ -30,7 +31,9 @@
     margin-bottom: 20px !important;
 }
 
-.mostaql-custom-dropdown .dropdown-menu > li > a {
+.mostaql-custom-dropdown .dropdown-menu > li > a,
+.mostaql-custom-dropdown .dropdown-menu .dropdown-item,
+.mostaql-custom-dropdown .dropdown-menu button {
     padding: 8px 12px;
     color: #ededed;
     border-radius: 6px;
@@ -44,7 +47,9 @@
         color 140ms ease;
 }
 
-.mostaql-custom-dropdown .dropdown-menu > li > a:hover {
+.mostaql-custom-dropdown .dropdown-menu > li > a:hover,
+.mostaql-custom-dropdown .dropdown-menu .dropdown-item:hover,
+.mostaql-custom-dropdown .dropdown-menu button:hover {
     background-color: #171717;
     color: #ffffff;
 }
@@ -57,7 +62,8 @@
 }
 
 /* Selected item styling */
-.mostaql-custom-dropdown .dropdown-menu > li.active > a {
+.mostaql-custom-dropdown .dropdown-menu > li.active > a,
+.mostaql-custom-dropdown .dropdown-menu > li.active button {
     color: #ffffff;
     background-color: #1f1f1f;
     font-weight: 600;
@@ -128,10 +134,10 @@
         'Segoe UI',
         system-ui,
         sans-serif;
-    animation: slideIn 0.2s ease-out;
+    animation: rasid-slideIn 0.2s ease-out;
 }
 
-@keyframes slideIn {
+@keyframes rasid-slideIn {
     from {
         transform: translateY(-8px);
         opacity: 0;
@@ -488,11 +494,13 @@ body.dark {
     color: var(--rasid-primary) !important;
 }
 
-.progress-bar.progress-bar-danger {
+#rasid-analytics-modal .progress-bar.progress-bar-danger,
+#mostaql-bid-stats .progress-bar.progress-bar-danger {
     background-color: var(--rasid-status-danger, #dc2626) !important;
 }
 
-.progress-bar.progress-bar-success {
+#rasid-analytics-modal .progress-bar.progress-bar-success,
+#mostaql-bid-stats .progress-bar.progress-bar-success {
     background-color: var(--rasid-status-success, #16a34a) !important;
 }
 

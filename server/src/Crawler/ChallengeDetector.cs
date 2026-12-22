@@ -20,6 +20,17 @@ public static class ChallengeDetector
         ],
         StringComparison.OrdinalIgnoreCase);
 
+    private static readonly SearchValues<string> MarketplaceContentMarkers = SearchValues.Create(
+        [
+            "project-row",
+            "forum_post",
+            "project-box",
+            "main-nafez-box-styles",
+            "project-post__body",
+            "replace_urls"
+        ],
+        StringComparison.OrdinalIgnoreCase);
+
     public static bool IsChallenge(HttpResponseMessage response, string? body)
     {
         if ((int)response.StatusCode == 202)
@@ -51,7 +62,17 @@ public static class ChallengeDetector
             }
         }
 
-        return body is not null && LooksLikeBotChallenge(body);
+        if (body is null)
+        {
+            return false;
+        }
+
+        if (response.IsSuccessStatusCode && body.AsSpan().ContainsAny(MarketplaceContentMarkers))
+        {
+            return false;
+        }
+
+        return LooksLikeBotChallenge(body);
     }
 
     public static bool LooksLikeBotChallenge(string html) =>

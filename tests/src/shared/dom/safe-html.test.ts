@@ -126,6 +126,21 @@ describe('safe HTML sanitizer and parser', () => {
             expect(duration).toBeLessThan(100);
             expect(sanitized).toBe(malformed);
         });
+
+        it('blocks nested script reconstruction, script comment openers, entity-encoded javascript: URIs, and preserves unquoted relative URLs', () => {
+            expect(
+                sanitizeHtmlForParsing('<sc<script></script>ipt>alert(1)</script><p>ok</p>')
+            ).not.toContain('<script');
+            expect(
+                sanitizeHtmlForParsing('<script>var s = "<!--";</script><p>preserved</p><!-- c -->')
+            ).toContain('<p>preserved</p>');
+            expect(
+                sanitizeHtmlForParsing('<a href="&#106;avascript:alert(1)" title="t">x</a>')
+            ).not.toMatch(/href\s*=/i);
+            expect(sanitizeHtmlForParsing('<a href=/project/123-demo>Link</a>')).toContain(
+                'href=/project/123-demo'
+            );
+        });
     });
 
     describe('parseSafeDocument', () => {

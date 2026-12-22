@@ -50,17 +50,22 @@ export function normalizeTrackedProjects(value: unknown): Record<string, Tracked
         const keyIdentity = parseQualifiedProjectKey(storageKey);
         const normalizedId = normalizeText(record.id) || keyIdentity?.id || storageKey;
         const urlPlatformId = inferSupportedPlatformIdFromUrl(safeUrl);
+        const resolvedPlatformId =
+            urlPlatformId ??
+            resolvePlatformId(record.platformId, {
+                url: safeUrl,
+                fallback: keyIdentity?.platformId,
+            });
+        const resolvedStorageKey =
+            keyIdentity && keyIdentity.platformId !== resolvedPlatformId
+                ? `${resolvedPlatformId}:${normalizedId}`
+                : storageKey;
 
         trackedProjects.push([
-            storageKey,
+            resolvedStorageKey,
             {
                 id: normalizedId,
-                platformId:
-                    urlPlatformId ??
-                    resolvePlatformId(record.platformId, {
-                        url: safeUrl,
-                        fallback: keyIdentity?.platformId,
-                    }),
+                platformId: resolvedPlatformId,
                 title: normalizeText(record.title),
                 url: safeUrl,
                 status: normalizeOptionalText(record.status),

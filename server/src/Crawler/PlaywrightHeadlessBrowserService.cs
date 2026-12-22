@@ -6,14 +6,28 @@ namespace Rasid.Server.Crawler;
 
 public sealed class PlaywrightHeadlessBrowserService(ILogger<PlaywrightHeadlessBrowserService> logger) : IHeadlessBrowserService
 {
+    private readonly SemaphoreSlim _launchGate = new(1, 1);
+
     public async Task<string?> FetchHtmlAsync(
         string url,
         CookieContainer cookieContainer,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            logger.LogWarning("Rejected invalid URL for Playwright fallback: {Url}.", url);
+            return null;
+        }
+
+        await _launchGate.WaitAsync(cancellationToken);
         try
         {
             using var playwright = await Playwright.CreateAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+
             await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
             {
                 Headless = true,
@@ -50,21 +64,23 @@ public sealed class PlaywrightHeadlessBrowserService(ILogger<PlaywrightHeadlessB
                 Timeout = 30000
             });
 
+            if (response is null || !response.Ok)
+            {
+                logger.LogWarning(
+                    "Playwright fallback received non-OK status {Status} for {Url}.",
+                    response?.Status,
+                    url);
+                return null;
+            }
+
             // Wait briefly for potential Turnstile / Cloudflare challenges to settle
-            try
-            {
-                await page.WaitForTimeoutAsync(2000);
-            }
-            catch (Exception)
-            {
-                // ignore timeout cancellation
-            }
+            await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
 
             var html = await page.ContentAsync();
 
             // Share solved session cookies from Playwright to the HTTP client container for subsequent requests
             var cookies = await context.CookiesAsync();
-            var uri = new Uri(url);
+            var copiedCount = 0;
             foreach (var cookie in cookies)
             {
                 try
@@ -72,9 +88,22 @@ public sealed class PlaywrightHeadlessBrowserService(ILogger<PlaywrightHeadlessB
                     var domain = string.IsNullOrWhiteSpace(cookie.Domain)
                         ? uri.Host
                         : cookie.Domain.TrimStart('.');
-                    var cookieUri = new Uri($"{uri.Scheme}://{domain}{cookie.Path}");
-                    var c = new System.Net.Cookie(cookie.Name, cookie.Value, cookie.Path, domain);
+
+                    if (!string.Equals(uri.Host, domain, StringComparison.OrdinalIgnoreCase) &&
+                        !uri.Host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var path = string.IsNullOrWhiteSpace(cookie.Path) ? "/" : cookie.Path;
+                    var cookieUri = new Uri($"{uri.Scheme}://{domain}{path}");
+                    var c = new System.Net.Cookie(cookie.Name, cookie.Value, path, domain)
+                    {
+                        Secure = cookie.Secure,
+                        HttpOnly = cookie.HttpOnly
+                    };
                     cookieContainer.Add(cookieUri, c);
+                    copiedCount += 1;
                 }
                 catch (Exception ex)
                 {
@@ -82,13 +111,21 @@ public sealed class PlaywrightHeadlessBrowserService(ILogger<PlaywrightHeadlessB
                 }
             }
 
-            logger.LogInformation("Successfully retrieved HTML via Playwright fallback for {Url}. Solved {CookieCount} cookie(s).", url, cookies.Count);
+            logger.LogInformation("Successfully retrieved HTML via Playwright fallback for {Url}. Solved {CookieCount} cookie(s).", url, copiedCount);
             return html;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Playwright headless browser fallback failed for {Url}.", url);
             return null;
+        }
+        finally
+        {
+            _launchGate.Release();
         }
     }
 }

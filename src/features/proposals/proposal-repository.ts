@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import type { ExtensionStorage } from '../../shared/storage/extension-storage';
 import {
     createProposalStateStorage,
+    getPlatformAutofillStorageKey,
     normalizePendingBridgePromptRecord,
     PENDING_BRIDGE_PROMPT_STORAGE_KEY,
     type PendingBridgePrompt,
@@ -20,6 +21,7 @@ export interface ProposalRepository {
     getQueuedAutofill(platformId: PlatformId): Promise<PlatformAutofillDraft | null>;
     queueAutofill(draft: PlatformAutofillDraft): Promise<void>;
     clearQueuedAutofill(platformId: PlatformId): Promise<void>;
+    onQueuedAutofillChanged?(platformId: PlatformId, listener: () => void): () => void;
 }
 
 export function createProposalRepository(
@@ -76,6 +78,25 @@ export function createProposalRepository(
         },
         clearQueuedAutofill(platformId) {
             return proposalStateStorage.clearQueuedAutofill(platformId);
+        },
+        onQueuedAutofillChanged(platformId, listener) {
+            const storageKey = getPlatformAutofillStorageKey(platformId);
+            const handleChange: Parameters<typeof browser.storage.onChanged.addListener>[0] = (
+                changes,
+                namespace
+            ) => {
+                if (namespace !== 'local' || !changes[storageKey]?.newValue) {
+                    return;
+                }
+
+                listener();
+            };
+
+            browser.storage.onChanged.addListener(handleChange);
+
+            return () => {
+                browser.storage.onChanged.removeListener(handleChange);
+            };
         },
     };
 }

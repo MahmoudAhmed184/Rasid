@@ -76,10 +76,23 @@ export function mountKhamsatProjectPanel(input: MountKhamsatProjectPanelInput): 
     input.document.body.appendChild(root);
 
     let disposed = false;
+    let currentStatusKey: Parameters<typeof t>[0] | null = 'content.khamsat.loading_templates';
 
-    function setStatus(message: string, tone: 'info' | 'success' | 'error' = 'info'): void {
+    function setStatus(
+        message: string,
+        tone: 'info' | 'success' | 'error' = 'info',
+        translationKey: Parameters<typeof t>[0] | null = null
+    ): void {
+        currentStatusKey = translationKey;
         status.textContent = message;
         status.dataset.tone = tone;
+    }
+
+    function setStatusKey(
+        key: Parameters<typeof t>[0],
+        tone: 'info' | 'success' | 'error' = 'info'
+    ): void {
+        setStatus(t(key), tone, key);
     }
 
     function setTrackedState(tracked: boolean): void {
@@ -124,11 +137,11 @@ export function mountKhamsatProjectPanel(input: MountKhamsatProjectPanelInput): 
             promptSelect.value = preferredPrompt.id;
             generateButton.disabled = false;
             promptSelect.disabled = false;
-            setStatus(t('content.khamsat.ready'), 'info');
+            setStatusKey('content.khamsat.ready', 'info');
             return;
         }
 
-        setStatus(t('content.khamsat.no_templates'), 'error');
+        setStatusKey('content.khamsat.no_templates', 'error');
     }
 
     async function handleTrackClick(): Promise<void> {
@@ -139,7 +152,7 @@ export function mountKhamsatProjectPanel(input: MountKhamsatProjectPanelInput): 
         });
 
         if (!source) {
-            setStatus(t('content.khamsat.track_error'), 'error');
+            setStatusKey('content.khamsat.track_error', 'error');
             return;
         }
 
@@ -148,17 +161,18 @@ export function mountKhamsatProjectPanel(input: MountKhamsatProjectPanelInput): 
         try {
             const result = await input.services.tracking.toggle(source.trackedProject);
             setTrackedState(result === 'tracked');
-            setStatus(
+            setStatusKey(
                 result === 'tracked'
-                    ? t('content.khamsat.tracked_toast')
-                    : t('content.khamsat.untracked_toast'),
+                    ? 'content.khamsat.tracked_toast'
+                    : 'content.khamsat.untracked_toast',
                 'success'
             );
         } catch (error) {
-            setStatus(
-                error instanceof Error ? error.message : t('content.khamsat.track_update_error'),
-                'error'
-            );
+            if (error instanceof Error) {
+                setStatus(error.message, 'error');
+            } else {
+                setStatusKey('content.khamsat.track_update_error', 'error');
+            }
         } finally {
             if (!disposed) {
                 setBusy(false);
@@ -170,7 +184,7 @@ export function mountKhamsatProjectPanel(input: MountKhamsatProjectPanelInput): 
         const promptId = promptSelect.value;
 
         if (!promptId) {
-            setStatus(t('content.khamsat.select_template'), 'error');
+            setStatusKey('content.khamsat.select_template', 'error');
             return;
         }
 
@@ -181,12 +195,12 @@ export function mountKhamsatProjectPanel(input: MountKhamsatProjectPanelInput): 
         });
 
         if (!source) {
-            setStatus(t('content.khamsat.extract_error'), 'error');
+            setStatusKey('content.khamsat.extract_error', 'error');
             return;
         }
 
         setBusy(true);
-        setStatus(t('content.khamsat.generating'), 'info');
+        setStatusKey('content.khamsat.generating', 'info');
 
         try {
             const result = await input.services.proposals.generate(promptId, source.aiContext);
@@ -198,7 +212,7 @@ export function mountKhamsatProjectPanel(input: MountKhamsatProjectPanelInput): 
 
             if (result.kind === 'bridge') {
                 await input.services.proposals.openBridgePrompt(result.prompt, result.chatUrl);
-                setStatus(t('content.khamsat.bridge_opened'), 'success');
+                setStatusKey('content.khamsat.bridge_opened', 'success');
                 return;
             }
 
@@ -211,12 +225,13 @@ export function mountKhamsatProjectPanel(input: MountKhamsatProjectPanelInput): 
                 createdAt: Date.now(),
             });
 
-            setStatus(t('content.khamsat.autofill_queued'), 'success');
+            setStatusKey('content.khamsat.autofill_queued', 'success');
         } catch (error) {
-            setStatus(
-                error instanceof Error ? error.message : t('content.khamsat.generate_error'),
-                'error'
-            );
+            if (error instanceof Error) {
+                setStatus(error.message, 'error');
+            } else {
+                setStatusKey('content.khamsat.generate_error', 'error');
+            }
         } finally {
             if (!disposed) {
                 setBusy(false);
@@ -233,10 +248,11 @@ export function mountKhamsatProjectPanel(input: MountKhamsatProjectPanelInput): 
     });
 
     void Promise.all([loadPrompts(), refreshTrackingState()]).catch((error) => {
-        setStatus(
-            error instanceof Error ? error.message : t('content.khamsat.init_error'),
-            'error'
-        );
+        if (error instanceof Error) {
+            setStatus(error.message, 'error');
+        } else {
+            setStatusKey('content.khamsat.init_error', 'error');
+        }
     });
 
     const unsubscribeLang = onLanguageChange(() => {
@@ -250,6 +266,9 @@ export function mountKhamsatProjectPanel(input: MountKhamsatProjectPanelInput): 
         promptLabel.textContent = t('content.khamsat.prompt_label');
         setTrackedState(trackButton.dataset.tracked === 'true');
         generateButton.textContent = t('content.khamsat.generate_proposal');
+        if (currentStatusKey) {
+            status.textContent = t(currentStatusKey);
+        }
     });
 
     return () => {

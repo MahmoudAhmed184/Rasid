@@ -35,6 +35,7 @@ export function bootstrapPlatformContent(options: BootstrapPlatformContentOption
 
     let activePageKey = '';
     let observerStarted = false;
+    let routePollIntervalId: number | null = null;
     let scheduledFrameId: number | null = null;
     let deferredRetryTimeoutId: number | null = null;
     let deferredRetryIndex = 0;
@@ -104,6 +105,31 @@ export function bootstrapPlatformContent(options: BootstrapPlatformContentOption
         }, remainingMs);
     }
 
+    function teardownRuntime(permanent: boolean): void {
+        if (scheduledFrameId !== null) {
+            window.cancelAnimationFrame(scheduledFrameId);
+            scheduledFrameId = null;
+        }
+
+        if (routePollIntervalId !== null) {
+            window.clearInterval(routePollIntervalId);
+            routePollIntervalId = null;
+        }
+
+        clearDeferredRetry();
+        clearObservationDiscoveryTimeout();
+        mutationObserver?.disconnect();
+        mutationObserver = null;
+        observedTargets = [];
+        observerStarted = false;
+
+        if (permanent) {
+            doc.defaultView?.removeEventListener('pagehide', handlePageHide);
+            doc.defaultView?.removeEventListener('pageshow', handlePageShow);
+            disposeActiveMounts();
+        }
+    }
+
     function scheduleContributionRun(): void {
         if (scheduledFrameId !== null) {
             return;
@@ -117,6 +143,7 @@ export function bootstrapPlatformContent(options: BootstrapPlatformContentOption
 
     function runContributions(): void {
         if (!options.adapter.isContextValid()) {
+            teardownRuntime(true);
             return;
         }
 
@@ -245,15 +272,29 @@ export function bootstrapPlatformContent(options: BootstrapPlatformContentOption
         }
     }
 
+    function handlePageHide(event: Event): void {
+        teardownRuntime(!(event as PageTransitionEvent).persisted);
+    }
+
+    function handlePageShow(event: Event): void {
+        if (!(event as PageTransitionEvent).persisted || !options.adapter.isContextValid()) {
+            return;
+        }
+
+        runContributions();
+        startObserverOnce();
+    }
+
     function startObserverOnce(): void {
-        if (observerStarted) {
+        if (observerStarted || !options.adapter.isContextValid()) {
             return;
         }
 
         observerStarted = true;
 
-        const routePollIntervalId = window.setInterval(() => {
+        routePollIntervalId = window.setInterval(() => {
             if (!options.adapter.isContextValid()) {
+                teardownRuntime(true);
                 return;
             }
 
@@ -271,23 +312,10 @@ export function bootstrapPlatformContent(options: BootstrapPlatformContentOption
         resetObservationDiscoveryWindow();
         refreshObservationTargets(getCurrentPage(options.adapter, doc));
 
-        doc.defaultView?.addEventListener(
-            'pagehide',
-            () => {
-                if (scheduledFrameId !== null) {
-                    window.cancelAnimationFrame(scheduledFrameId);
-                }
-
-                window.clearInterval(routePollIntervalId);
-                clearDeferredRetry();
-                clearObservationDiscoveryTimeout();
-                mutationObserver?.disconnect();
-                mutationObserver = null;
-                observedTargets = [];
-                disposeActiveMounts();
-            },
-            { once: true }
-        );
+        doc.defaultView?.removeEventListener('pagehide', handlePageHide);
+        doc.defaultView?.removeEventListener('pageshow', handlePageShow);
+        doc.defaultView?.addEventListener('pagehide', handlePageHide);
+        doc.defaultView?.addEventListener('pageshow', handlePageShow);
     }
 
     function init(): void {

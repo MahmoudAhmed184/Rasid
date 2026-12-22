@@ -49,6 +49,15 @@ export function clampPollingInterval(
     value: unknown,
     fallback: number = DEFAULT_POLLING_INTERVAL
 ): number {
+    if (
+        value === null ||
+        value === undefined ||
+        typeof value === 'boolean' ||
+        (typeof value === 'string' && value.trim() === '')
+    ) {
+        return fallback;
+    }
+
     const numeric = Number(value);
 
     if (!Number.isFinite(numeric)) {

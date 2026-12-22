@@ -56,13 +56,34 @@ public abstract class JobPlatformScraperBase : IJobPlatformScraper
             return string.Empty;
         }
 
-        if (Uri.TryCreate(href, UriKind.Absolute, out var absoluteUri) &&
-            (absoluteUri.Scheme == Uri.UriSchemeHttp || absoluteUri.Scheme == Uri.UriSchemeHttps))
+        if (Uri.TryCreate(href, UriKind.Absolute, out var absoluteUri))
         {
-            return absoluteUri.ToString();
+            return absoluteUri.Scheme == Uri.UriSchemeHttp || absoluteUri.Scheme == Uri.UriSchemeHttps
+                ? absoluteUri.ToString()
+                : string.Empty;
         }
 
-        return new Uri(new Uri(baseUrl), href).ToString();
+        return Uri.TryCreate(new Uri(baseUrl), href, out var resolvedUri) &&
+               (resolvedUri.Scheme == Uri.UriSchemeHttp || resolvedUri.Scheme == Uri.UriSchemeHttps)
+            ? resolvedUri.ToString()
+            : string.Empty;
+    }
+
+    protected static string? ResolvePlatformUrl(string baseUrl, string allowedHost, string? href)
+    {
+        var resolved = AbsoluteUrl(baseUrl, href);
+        if (string.IsNullOrEmpty(resolved) || !Uri.TryCreate(resolved, UriKind.Absolute, out var uri))
+        {
+            return null;
+        }
+
+        if (!string.Equals(uri.Host, allowedHost, StringComparison.OrdinalIgnoreCase) &&
+            !uri.Host.EndsWith("." + allowedHost, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return uri.ToString();
     }
 
     protected static string CleanText(string? value)

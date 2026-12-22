@@ -19,35 +19,61 @@ const TRUSTED_CONTENT_SCRIPT_HOSTS = [
     'nafezly.com',
 ] as const;
 
+const CONTENT_SCRIPT_ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
+    'generateProposal',
+    'openChatBridgePrompt',
+    'downloadZip',
+]);
+
 interface BackgroundMessageBusOptions {
     readonly ensureReady: (reason: string) => Promise<void>;
     readonly handlers: BackgroundMessageHandlerMap;
     readonly logger?: Pick<Console, 'error'>;
 }
 
-function isTrustedRuntimeSender(sender: Browser.runtime.MessageSender): boolean {
+function classifyRuntimeSender(
+    sender: Browser.runtime.MessageSender
+): 'extension' | 'content' | 'untrusted' {
     if (sender.id && sender.id !== browser.runtime.id) {
-        return false;
+        return 'untrusted';
     }
 
     if (!sender.url) {
-        return true;
+        return sender.tab ? 'untrusted' : 'extension';
     }
 
     try {
         if (sender.url.startsWith(browser.runtime.getURL(''))) {
-            return true;
+            return 'extension';
         }
 
         const url = new URL(sender.url);
 
-        return (
+        if (
             url.protocol === 'https:' &&
             isAllowedPlatformHostname(url.hostname, TRUSTED_CONTENT_SCRIPT_HOSTS)
-        );
+        ) {
+            return 'content';
+        }
+
+        return 'untrusted';
     } catch {
-        return false;
+        return 'untrusted';
     }
+}
+
+function isAuthorizedRuntimeSender(sender: Browser.runtime.MessageSender, action: string): boolean {
+    const senderKind = classifyRuntimeSender(sender);
+
+    if (senderKind === 'extension') {
+        return true;
+    }
+
+    if (senderKind === 'content') {
+        return CONTENT_SCRIPT_ALLOWED_ACTIONS.has(action);
+    }
+
+    return false;
 }
 
 export function registerBackgroundRuntimeMessageBus(options: BackgroundMessageBusOptions): void {
@@ -66,7 +92,7 @@ export function registerBackgroundRuntimeMessageBus(options: BackgroundMessageBu
             return undefined;
         }
 
-        if (!isTrustedRuntimeSender(sender)) {
+        if (!isAuthorizedRuntimeSender(sender, action)) {
             sendResponse(createBackgroundTransportFailure(action, 'Untrusted message sender.'));
             return undefined;
         }

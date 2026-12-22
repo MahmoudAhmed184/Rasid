@@ -24,33 +24,63 @@ function extractMostaqlProjectId(url: string): string | null {
     return new URL(url).pathname.match(MOSTAQL_PROJECT_ID_PATTERN)?.[1] ?? null;
 }
 
+const PROJECT_LINK_SELECTORS = [
+    'h2 a[href*="/project/"]',
+    'h2 a[href*="/projects/"]',
+    'h3 a[href*="/project/"]',
+    'h3 a[href*="/projects/"]',
+    '.card--title a[href*="/project/"]',
+    '.card--title a[href*="/projects/"]',
+    '.project-title a',
+    'a[class*="title"]',
+    'a.details-url',
+    'a[href*="/project/"]:not([href*="/create"]):not([href*="template="])',
+    'a[href*="/projects/"]:not([href*="/create"]):not([href*="template="])',
+    'a[href*="/project/"]',
+    'a[href*="/projects/"]',
+] as const;
+
+function queryFirstOrdered<T extends Element>(
+    root: ParentNode,
+    selectors: readonly string[]
+): T | null {
+    for (const selector of selectors) {
+        const match = root.querySelector<T>(selector);
+        if (match) {
+            return match;
+        }
+    }
+
+    return null;
+}
+
 function extractMostaqlProjectLink(item: Element): {
     link: HTMLAnchorElement;
     url: string;
     id: string;
 } | null {
-    const candidateLinks = item.querySelectorAll<HTMLAnchorElement>(
-        'h2 a[href*="/project/"], h2 a[href*="/projects/"], h3 a[href*="/project/"], h3 a[href*="/projects/"], .card--title a[href*="/project/"], .card--title a[href*="/projects/"], .project-title a, a[class*="title"], a.details-url, a[href*="/project/"]:not([href*="/create"]):not([href*="template="]), a[href*="/projects/"]:not([href*="/create"]):not([href*="template="]), a[href*="/project/"], a[href*="/projects/"]'
-    );
-
     let firstValidFallback: { link: HTMLAnchorElement; url: string; id: string } | null = null;
 
-    for (const link of candidateLinks) {
-        const href = link.getAttribute('href');
-        if (!href || href.includes('/create') || href.includes('template=')) {
-            continue;
-        }
+    for (const selector of PROJECT_LINK_SELECTORS) {
+        const candidateLinks = item.querySelectorAll<HTMLAnchorElement>(selector);
 
-        const url = resolveMostaqlProjectUrl(href);
-        const id = url ? extractMostaqlProjectId(url) : null;
-
-        if (url && id) {
-            const hasText = link.textContent.trim().length > 0;
-            if (hasText) {
-                return { link, url, id };
+        for (const link of candidateLinks) {
+            const href = link.getAttribute('href');
+            if (!href || href.includes('/create') || href.includes('template=')) {
+                continue;
             }
-            if (!firstValidFallback) {
-                firstValidFallback = { link, url, id };
+
+            const url = resolveMostaqlProjectUrl(href);
+            const id = url ? extractMostaqlProjectId(url) : null;
+
+            if (url && id) {
+                const hasText = link.textContent.trim().length > 0;
+                if (hasText) {
+                    return { link, url, id };
+                }
+                if (!firstValidFallback) {
+                    firstValidFallback = { link, url, id };
+                }
             }
         }
     }
@@ -82,12 +112,20 @@ export function parseMostaqlListingHtml(html: string): JobRecord[] {
         const posterEl =
             userIcon?.closest('li, span, div') ??
             item.querySelector('a[href*="/u/"], .project__author, bdi');
-        const rawTimeEl = item.querySelector('time, .timeSince, [class*="date"], [class*="time"]');
+        const rawTimeEl = queryFirstOrdered(item, [
+            'time',
+            '.timeSince',
+            '[class*="date"]',
+            '[class*="time"]',
+        ]);
         const timeEl = rawTimeEl?.querySelector('time') ?? rawTimeEl;
         const metaItems = item.querySelectorAll('.project__meta li, ul.list-meta-items li');
-        const budgetEl = item.querySelector(
-            '[data-type="project-budget_range"], .project__budget, .budget, td:nth-child(4)'
-        );
+        const budgetEl = queryFirstOrdered(item, [
+            '[data-type="project-budget_range"]',
+            '.project__budget',
+            '.budget',
+            'td:nth-child(4)',
+        ]);
         const descEl = item.querySelector('.project__brief, .project-brief, p.text-wrapper-div, p');
 
         let bidsText = '';
@@ -155,13 +193,22 @@ export function parseMostaqlListingHtml(html: string): JobRecord[] {
         const userIcon = row.querySelector('.fa-user, .fa-user-circle');
         const posterEl =
             userIcon?.closest('td, li, span, div') ??
-            row.querySelector('a[href*="/u/"], .project__author, bdi, td:nth-child(2)');
-        const budgetEl = row.querySelector('td:nth-child(4), [class*="budget"]');
-        const rawTimeEl = row.querySelector(
-            'time, td:nth-child(5n), .timeSince, [class*="date"], [class*="time"]'
-        );
+            queryFirstOrdered(row, [
+                'a[href*="/u/"]',
+                '.project__author',
+                'bdi',
+                'td:nth-child(2)',
+            ]);
+        const budgetEl = queryFirstOrdered(row, ['[class*="budget"]', 'td:nth-child(4)']);
+        const rawTimeEl = queryFirstOrdered(row, [
+            'time',
+            'td:nth-child(5n)',
+            '.timeSince',
+            '[class*="date"]',
+            '[class*="time"]',
+        ]);
         const timeEl = rawTimeEl?.querySelector('time') ?? rawTimeEl;
-        const bidsEl = row.querySelector('td:nth-child(3), [class*="bid"]');
+        const bidsEl = queryFirstOrdered(row, ['[class*="bid"]', 'td:nth-child(3)']);
 
         const time = timeEl?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
         let rawPostedAt =
@@ -187,7 +234,7 @@ export function parseMostaqlListingHtml(html: string): JobRecord[] {
             platformId: 'mostaql',
             title: link.textContent.trim(),
             url,
-            budget: budgetEl?.textContent?.trim() ?? 'غير محدد',
+            budget: budgetEl?.textContent?.trim() || 'غير محدد',
             time: time || undefined,
             postedAt,
             poster: posterEl?.textContent?.replace(/\s+/g, ' ').trim() || undefined,
@@ -236,10 +283,16 @@ export function parseMostaqlProjectHtml(html: string): Partial<JobRecord> | null
         '.label-prj-open, .label-prj-closed, .label-prj-completed, .label-prj-cancelled, .label-prj-underway, .label-prj-processing, .project-header .label, .project-status'
     );
     const descriptionEl = doc.querySelector('.project-post__body, #project-brief, .carda__content');
-    const clientNameEl = doc.querySelector('.profile__name bdi, .profile__name a, a[href*="/u/"]');
-    const timeEl = doc.querySelector(
-        'time[itemprop="datePublished"], #project-meta-panel time, time'
-    );
+    const clientNameEl = queryFirstOrdered(doc, [
+        '.profile__name bdi',
+        '.profile__name a',
+        'a[href*="/u/"]',
+    ]);
+    const timeEl = queryFirstOrdered(doc, [
+        'time[itemprop="datePublished"]',
+        '#project-meta-panel time',
+        'time',
+    ]);
 
     let communications = '0';
     let hiringRate = '';

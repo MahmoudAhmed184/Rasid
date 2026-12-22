@@ -1,12 +1,12 @@
 import type { AiProviderAdapter } from '../provider-adapter';
 import { getDefaultFetch, type FetchLike } from '../provider-adapter';
-import { ensureOutput, extractClaudeOutput, fetchWithTimeout, parseJsonResponse } from './shared';
+import { ensureOutput, extractClaudeOutput, fetchJsonWithTimeout } from './shared';
 
 export function createClaudeAdapter(fetchImpl: FetchLike = getDefaultFetch()): AiProviderAdapter {
     return {
         id: 'claude',
         async generate(request) {
-            const response = await fetchWithTimeout(
+            const payload = await fetchJsonWithTimeout(
                 'claude',
                 fetchImpl,
                 'https://api.anthropic.com/v1/messages',
@@ -27,8 +27,6 @@ export function createClaudeAdapter(fetchImpl: FetchLike = getDefaultFetch()): A
                     }),
                 }
             );
-
-            const payload = await parseJsonResponse('claude', response);
 
             return {
                 output: ensureOutput('claude', extractClaudeOutput(payload)),

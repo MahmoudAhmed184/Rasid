@@ -141,11 +141,63 @@ export async function fetchWithTimeout(
     }
 }
 
+export async function fetchJsonWithTimeout(
+    provider: AiProviderId,
+    fetchImpl: FetchLike,
+    input: RequestInfo | URL,
+    init: RequestInit,
+    timeoutMs: number = DEFAULT_PROVIDER_REQUEST_TIMEOUT_MS
+): Promise<unknown> {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+        let response: Response;
+
+        try {
+            response = await fetchImpl(input, {
+                ...init,
+                signal: controller.signal,
+            });
+        } catch (error) {
+            const errorName = error instanceof Error ? error.name : '';
+
+            throw new AiProviderError({
+                provider,
+                category: errorName === 'AbortError' ? 'timeout' : 'network',
+                message:
+                    errorName === 'AbortError'
+                        ? 'The provider request timed out.'
+                        : 'The provider request failed before a response was received.',
+            });
+        }
+
+        return await parseJsonResponse(provider, response);
+    } finally {
+        clearTimeout(timeoutId);
+    }
+}
+
 export async function parseJsonResponse(
     provider: AiProviderId,
     response: Response
 ): Promise<unknown> {
-    const payload = await parseResponsePayload(response);
+    let payload: unknown;
+
+    try {
+        payload = await parseResponsePayload(response);
+    } catch (error) {
+        const errorName = error instanceof Error ? error.name : '';
+
+        throw new AiProviderError({
+            provider,
+            category: errorName === 'AbortError' ? 'timeout' : 'network',
+            message:
+                errorName === 'AbortError'
+                    ? 'The provider request timed out while reading the response.'
+                    : 'Failed to read the provider response body.',
+        });
+    }
 
     if (!response.ok) {
         throw new AiProviderError(
@@ -180,6 +232,10 @@ function collectTextParts(value: unknown): string[] {
     }
 
     if (!isObject(value)) {
+        return [];
+    }
+
+    if (value.thought === true) {
         return [];
     }
 

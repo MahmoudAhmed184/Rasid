@@ -4,7 +4,7 @@ import { parseDurationDays } from '../../../shared/parsing/duration';
 import { getDirection, getLanguage, t, onLanguageChange } from '../../../shared/i18n';
 import { MOSTAQL_SELECTORS } from '../selectors';
 import { handleQuickBidClick, queueProposalAutofill } from './autofill';
-import { extractProjectData, getProjectDescription } from './data';
+import { extractProjectData, getBudgetFromPage, getProjectDescription } from './data';
 import { createPromptModal, loadPrompts } from './prompts';
 import { getProjectId, isContextValid } from './runtime';
 
@@ -202,6 +202,10 @@ export function injectTrackButton(services: PlatformContentServices): PlatformDi
                     itemButton.style.flex = '1';
                     itemButton.addEventListener('click', (e) => {
                         e.preventDefault();
+                        mainBtn.dataset.promptId = p.id;
+                        mainBtn.title = t('content.mostaql.use_template', {
+                            title: p.title,
+                        });
                         void handleChatGptClick(services, p.id);
                         group.classList.remove('open');
                         renderMenu();
@@ -328,12 +332,14 @@ export function injectTrackButton(services: PlatformContentServices): PlatformDi
             if (opacityTimer) {
                 clearTimeout(opacityTimer);
             }
+            document.getElementById('mostaql-prompt-modal')?.remove();
             buttonContainer?.remove();
             createdSeparator?.remove();
         };
     }
 
     return () => {
+        document.getElementById('mostaql-prompt-modal')?.remove();
         buttonContainer?.remove();
         createdSeparator?.remove();
     };
@@ -436,6 +442,7 @@ function handleChatGptClick(services: PlatformContentServices, promptId?: string
                     proposals: services.proposals,
                     projectId: projectData.id,
                     proposal: result.proposal,
+                    amount: getBudgetFromPage(),
                     duration: parseDurationDays(projectData.duration),
                 });
                 return;

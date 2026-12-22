@@ -224,9 +224,10 @@ export function extractProjectData(): MostaqlProjectPageData {
                     return null;
                 }
 
+                const fallbackName = url.split('/').pop()?.split('?')[0] || 'attachment';
                 return {
                     url,
-                    name: a.getAttribute('title') || a.innerText.trim(),
+                    name: a.getAttribute('title')?.trim() || a.innerText.trim() || fallbackName,
                 };
             })
             .filter((attachment): attachment is ProjectAttachment => attachment !== null),
@@ -440,9 +441,10 @@ export async function fetchDeepProjectData(url: string): Promise<MostaqlRemotePr
                     return null;
                 }
 
+                const fallbackName = attachmentUrl.split('/').pop()?.split('?')[0] || 'attachment';
                 return {
                     url: attachmentUrl,
-                    name: a.getAttribute('title') || a.innerText.trim(),
+                    name: a.getAttribute('title')?.trim() || a.innerText.trim() || fallbackName,
                 };
             })
             .filter((attachment): attachment is ProjectAttachment => attachment !== null);
@@ -458,6 +460,9 @@ export async function fetchDeepProjectData(url: string): Promise<MostaqlRemotePr
             const d1 = new Date(start.replace(' ', 'T'));
             const d2 = new Date(end.replace(' ', 'T'));
             const diffMs = d2.getTime() - d1.getTime();
+            if (!Number.isFinite(diffMs)) {
+                return null;
+            }
             if (diffMs < 0) {
                 return 'مباشرة';
             }
@@ -516,8 +521,8 @@ export async function extractProjectDetailsFull(): Promise<{
 
         const projectLinkSelectors = [
             'body > div.wrapper.hsoub-container > div > div.page-body > div > div.page-title > div:nth-child(2) > div > div > div > div > a',
-            "a[href*='/project/'], a[href*='/projects/']",
             ".page-title a[href*='/project/'], .page-title a[href*='/projects/']",
+            "a[href*='/project/'], a[href*='/projects/']",
         ];
 
         let projectLinkEl: HTMLAnchorElement | null = null;
@@ -618,7 +623,7 @@ export async function extractProjectDetailsFull(): Promise<{
         output += `تاريخ التسجيل: ${data.clientJoined || 'غير معروف'}\n`;
         output += `المشاريع المفتوحة: ${data.openProjects || '0'}\n`;
         output += `مشاريع قيد التنفيذ: ${data.underwayProjects || '0'}\n`;
-        output += `التواصلات الجارية: ${data.ongoingCommunications || '0'}\n\n`;
+        output += `التواصلات الجارية: ${data.ongoingCommunications ?? (data.communications || '0')}\n\n`;
         output += `وصف المشروع:\n${data.description}\n\n`;
 
         return { text: output, data: data };
@@ -636,9 +641,9 @@ export function extractMyProposalFull(
             queryFirst<HTMLElement>(
                 document,
                 MOSTAQL_SELECTORS.project.currentUserCandidates
-            )?.innerText.trim() || 'غير معروف';
+            )?.innerText.trim() || '';
 
-        if (externalProjectData && externalProjectData.bids) {
+        if (myName && myName !== 'غير معروف' && externalProjectData && externalProjectData.bids) {
             const myBid = externalProjectData.bids.find((bid) => bid.name.includes(myName));
             if (myBid) {
                 const data: MostaqlMyProposalData = {

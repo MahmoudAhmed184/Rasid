@@ -27,7 +27,7 @@ public sealed class SqliteSeenJobCache : ISeenJobCache, IAsyncDisposable, IDispo
     private readonly SemaphoreSlim _gate = new(1, 1);
     private SqliteConnection? _connection;
     private bool _initialized;
-    private bool _disposed;
+    private int _disposed;
 
     public SqliteSeenJobCache(
         IOptions<JobScraperOptions> options,
@@ -122,41 +122,53 @@ public sealed class SqliteSeenJobCache : ISeenJobCache, IAsyncDisposable, IDispo
 
     private async ValueTask EnsureInitializedAsync(CancellationToken cancellationToken)
     {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+
         if (_initialized && _connection is not null)
         {
             return;
         }
 
-        _connection = new SqliteConnection(_connectionString);
-        await _connection.OpenAsync(cancellationToken);
+        var connection = new SqliteConnection(_connectionString);
+        try
+        {
+            await connection.OpenAsync(cancellationToken);
 
-        const string initSql = """
-            PRAGMA journal_mode = WAL;
-            PRAGMA synchronous = NORMAL;
-            PRAGMA busy_timeout = 5000;
-            PRAGMA temp_store = MEMORY;
-            PRAGMA cache_size = -2000;
-            PRAGMA mmap_size = 67108864;
-            CREATE TABLE IF NOT EXISTS SeenJobs (
-                PlatformId TEXT NOT NULL,
-                JobId TEXT NOT NULL,
-                SeenAtUtc TEXT NOT NULL,
-                PRIMARY KEY (PlatformId, JobId)
-            );
-            CREATE INDEX IF NOT EXISTS IX_SeenJobs_SeenAtUtc ON SeenJobs (SeenAtUtc);
-            """;
+            const string initSql = """
+                PRAGMA journal_mode = WAL;
+                PRAGMA synchronous = NORMAL;
+                PRAGMA busy_timeout = 5000;
+                PRAGMA temp_store = MEMORY;
+                PRAGMA cache_size = -2000;
+                PRAGMA mmap_size = 67108864;
+                CREATE TABLE IF NOT EXISTS SeenJobs (
+                    PlatformId TEXT NOT NULL,
+                    JobId TEXT NOT NULL,
+                    SeenAtUtc TEXT NOT NULL,
+                    PRIMARY KEY (PlatformId, JobId)
+                );
+                CREATE INDEX IF NOT EXISTS IX_SeenJobs_SeenAtUtc ON SeenJobs (SeenAtUtc);
+                """;
 
-        using var command = _connection.CreateCommand();
-        command.CommandText = initSql;
-        await command.ExecuteNonQueryAsync(cancellationToken);
+            using var command = connection.CreateCommand();
+            command.CommandText = initSql;
+            await command.ExecuteNonQueryAsync(cancellationToken);
 
-        _initialized = true;
+            _connection = connection;
+            _initialized = true;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
     }
 
     public async Task<IReadOnlySet<JobKey>> GetUnseenAsync(
         IReadOnlyCollection<JobKey> candidates,
         CancellationToken cancellationToken)
     {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         cancellationToken.ThrowIfCancellationRequested();
         if (candidates.Count == 0)
         {
@@ -226,6 +238,7 @@ public sealed class SqliteSeenJobCache : ISeenJobCache, IAsyncDisposable, IDispo
         IReadOnlyCollection<JobKey> keys,
         CancellationToken cancellationToken)
     {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         cancellationToken.ThrowIfCancellationRequested();
         if (keys.Count == 0)
         {
@@ -313,30 +326,46 @@ public sealed class SqliteSeenJobCache : ISeenJobCache, IAsyncDisposable, IDispo
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        _disposed = true;
-        if (_connection is not null)
+        await _gate.WaitAsync();
+        try
         {
-            await _connection.DisposeAsync();
-            _connection = null;
+            if (_connection is not null)
+            {
+                await _connection.DisposeAsync();
+                _connection = null;
+            }
+            _initialized = false;
         }
-        _gate.Dispose();
+        finally
+        {
+            _gate.Release();
+            _gate.Dispose();
+        }
     }
 
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        _disposed = true;
-        _connection?.Dispose();
-        _connection = null;
-        _gate.Dispose();
+        _gate.Wait();
+        try
+        {
+            _connection?.Dispose();
+            _connection = null;
+            _initialized = false;
+        }
+        finally
+        {
+            _gate.Release();
+            _gate.Dispose();
+        }
     }
 }

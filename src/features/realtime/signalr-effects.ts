@@ -51,6 +51,11 @@ export async function executeSignalREffects(effects: readonly SignalREffect[]): 
         }
 
         if ('periodInMinutes' in effect) {
+            const existing = await browser.alarms.get?.(effect.name);
+            if (existing && existing.periodInMinutes === effect.periodInMinutes) {
+                continue;
+            }
+
             await browser.alarms.create(effect.name, {
                 periodInMinutes: effect.periodInMinutes,
             });

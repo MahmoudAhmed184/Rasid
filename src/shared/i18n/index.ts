@@ -63,11 +63,11 @@ export function t(key: TranslationKey, params?: TranslationParams): string;
 export function t(key: string, params?: TranslationParams): string;
 export function t(key: string, params?: TranslationParams): string {
     const dict = dictionaries[activeLanguage] || dictionaries.ar;
-    let text = dict[key];
+    let text = Object.hasOwn(dict, key) ? dict[key] : undefined;
 
     // Fall back to Arabic if missing in active dictionary
     if (text === undefined || text === null) {
-        text = dictionaries.ar[key];
+        text = Object.hasOwn(dictionaries.ar, key) ? dictionaries.ar[key] : undefined;
     }
 
     // Fall back to key if missing in both
@@ -76,9 +76,9 @@ export function t(key: string, params?: TranslationParams): string {
     }
 
     if (params) {
-        for (const [paramKey, paramValue] of Object.entries(params)) {
-            text = text.replace(new RegExp(`\\{${paramKey}\\}`, 'g'), () => String(paramValue));
-        }
+        text = text.replace(/\{([^{}]+)\}/g, (match, paramKey: string) =>
+            Object.hasOwn(params, paramKey) ? String(params[paramKey]) : match
+        );
     }
 
     return text;

@@ -44,28 +44,40 @@ function findKhamsatSidebarPublishDate(doc: Document): string {
         'aside',
     ]);
 
+    const candidateSelectors = ['span[title]', 'time[datetime]', 'time[title]', '[title]'] as const;
+
     for (const sidebar of sidebars) {
-        for (const titledValue of sidebar.querySelectorAll<HTMLElement>(
-            'span[title], time[datetime], time[title], [title]'
-        )) {
-            const metadataRow =
-                titledValue.closest('li, tr, .media, .d-flex, .row, p, div') ??
-                titledValue.parentElement;
-            const rowText = normalizeText(metadataRow?.textContent);
+        for (const selector of candidateSelectors) {
+            for (const titledValue of sidebar.querySelectorAll<HTMLElement>(selector)) {
+                if (titledValue.tagName === 'A' && titledValue.closest('.sidebar_user')) {
+                    continue;
+                }
 
-            if (
-                !rowText.includes('تاريخ النشر') &&
-                !rowText.includes('نشر في') &&
-                !rowText.includes('تاريخ الإضافة')
-            ) {
-                continue;
+                const metadataRow =
+                    titledValue.closest('li, tr, .media, .d-flex, .row, p') ??
+                    titledValue.parentElement;
+                if (!metadataRow || metadataRow === sidebar) {
+                    continue;
+                }
+
+                const rowText = normalizeText(metadataRow.textContent);
+
+                if (
+                    !rowText.includes('تاريخ النشر') &&
+                    !rowText.includes('نشر في') &&
+                    !rowText.includes('تاريخ الإضافة')
+                ) {
+                    continue;
+                }
+
+                const resolved =
+                    normalizeText(titledValue.getAttribute('title')) ||
+                    normalizeText(titledValue.getAttribute('datetime')) ||
+                    normalizeText(titledValue.textContent);
+                if (resolved) {
+                    return resolved;
+                }
             }
-
-            return (
-                normalizeText(titledValue.getAttribute('title')) ||
-                normalizeText(titledValue.getAttribute('datetime')) ||
-                normalizeText(titledValue.textContent)
-            );
         }
     }
 
@@ -165,10 +177,13 @@ export function parseKhamsatProjectHtml(html: string): Partial<JobRecord> | null
             const detailedCandidate = texts.find((text) => text.length >= 80);
             return detailedCandidate ? [detailedCandidate] : texts.slice(0, 1);
         })[0] ?? '';
-    const clientName = normalizeText(
-        queryFirst<HTMLElement>(doc, KHAMSAT_SELECTORS.project.sidebarOwnerLinks)?.textContent ??
+    const clientName =
+        normalizeText(
+            queryFirst<HTMLElement>(doc, KHAMSAT_SELECTORS.project.sidebarOwnerLinks)?.textContent
+        ) ||
+        normalizeText(
             queryFirst<HTMLElement>(doc, KHAMSAT_SELECTORS.project.authorCandidates)?.textContent
-    );
+        );
     const publishDateEl = queryFirst<HTMLElement>(
         doc,
         KHAMSAT_SELECTORS.project.publishDateCandidates

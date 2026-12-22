@@ -62,7 +62,13 @@ function classifyKhamsatFreshness(
     job: Readonly<JobRecord>,
     now: Date
 ): 'fresh' | 'stale' | 'retry' {
-    const postedAt = parseJobPostedAt(job.postedAt, now) ?? parseJobPostedAt(job.time, now);
+    const directPostedAt = parseJobPostedAt(job.postedAt, now);
+    // Only fall back to job.time when it is not a last-interaction timestamp.
+    const fallbackPostedAt =
+        !directPostedAt && !job.lastInteractionAt && job.time && !job.time.includes('تفاعل')
+            ? parseJobPostedAt(job.time, now)
+            : null;
+    const postedAt = directPostedAt ?? fallbackPostedAt;
 
     if (!postedAt) {
         return 'retry';
@@ -176,8 +182,7 @@ export async function runPollingCycle(options: {
         activeMonitoring.map((adapter) => [adapter.id, adapter])
     );
     const feedJobList = [...feedJobs.values()];
-    const eligibleJobs = new Map(feedJobList.map((job) => [getJobRecordKey(job), job]));
-    const staleKhamsatJobs: JobRecord[] = [];
+    const rememberWithoutStats: JobRecord[] = [];
     const unseenCandidates = await storage.getUnseenJobs(feedJobList);
     const freshnessNow = new Date(attemptedAt);
     const hydrationDeadline = isManualScan
@@ -186,6 +191,10 @@ export async function runPollingCycle(options: {
     const khamsatCandidates = unseenCandidates.filter(
         (job) => resolveJobPlatformId(job) === 'khamsat'
     );
+    const otherCandidates = unseenCandidates.filter(
+        (job) => resolveJobPlatformId(job) !== 'khamsat'
+    );
+    const matchingJobs: JobRecord[] = [];
 
     if (isManualScan && khamsatCandidates.length > 0) {
         const monitoringAdapter = monitoringById.get('khamsat');
@@ -193,10 +202,9 @@ export async function runPollingCycle(options: {
             khamsatCandidates,
             MANUAL_SCAN_CONCURRENCY,
             async (job) => {
-                const jobKey = getJobRecordKey(job);
                 const remainingBudget = hydrationDeadline - Date.now();
                 if (remainingBudget <= 200) {
-                    return { jobKey, job, status: 'budget-skipped' as const };
+                    return { job, status: 'budget-skipped' as const };
                 }
                 const timeoutMs = Math.min(MANUAL_SCAN_FETCH_TIMEOUT_MS, remainingBudget);
                 const hydrated = monitoringAdapter
@@ -204,7 +212,6 @@ export async function runPollingCycle(options: {
                     : job;
                 const freshness = classifyKhamsatFreshness(hydrated, freshnessNow);
                 return {
-                    jobKey,
                     job: hydrated,
                     status: freshness === 'retry' ? ('missing-date' as const) : freshness,
                 };
@@ -213,22 +220,22 @@ export async function runPollingCycle(options: {
 
         for (const res of hydrationResults) {
             if (res.status === 'fresh') {
-                eligibleJobs.set(res.jobKey, res.job);
-            } else {
-                eligibleJobs.delete(res.jobKey);
-                if (res.status === 'stale') {
-                    staleKhamsatJobs.push(res.job);
-                } else if (res.status === 'missing-date') {
-                    monitoringErrors.khamsat = {
-                        message: `Khamsat: missing publish date after detail hydration for job ${res.job.id}.`,
-                        failedAt: attemptedAt,
-                    };
+                if (applyJobFilters(res.job, settings)) {
+                    matchingJobs.push(res.job);
+                } else {
+                    rememberWithoutStats.push(res.job);
                 }
+            } else if (res.status === 'stale') {
+                rememberWithoutStats.push(res.job);
+            } else if (res.status === 'missing-date') {
+                monitoringErrors.khamsat = {
+                    message: `Khamsat: missing publish date after detail hydration for job ${res.job.id}.`,
+                    failedAt: attemptedAt,
+                };
             }
         }
     } else {
         for (const job of khamsatCandidates) {
-            const jobKey = getJobRecordKey(job);
             const monitoringAdapter = monitoringById.get('khamsat');
             let hydrated = job;
             if (monitoringAdapter) {
@@ -245,14 +252,16 @@ export async function runPollingCycle(options: {
             const freshness = classifyKhamsatFreshness(hydrated, freshnessNow);
 
             if (freshness === 'fresh') {
-                eligibleJobs.set(jobKey, hydrated);
+                if (applyJobFilters(hydrated, settings)) {
+                    matchingJobs.push(hydrated);
+                } else {
+                    rememberWithoutStats.push(hydrated);
+                }
                 continue;
             }
 
-            eligibleJobs.delete(jobKey);
-
             if (freshness === 'stale') {
-                staleKhamsatJobs.push(hydrated);
+                rememberWithoutStats.push(hydrated);
                 continue;
             }
 
@@ -263,58 +272,71 @@ export async function runPollingCycle(options: {
         }
     }
 
-    if (staleKhamsatJobs.length > 0) {
-        await storage.rememberJobsWithoutStats(staleKhamsatJobs);
-    }
-
-    const ingested = await storage.ingestJobs([...eligibleJobs.values()]);
-    await storage.patchRuntimeState({
-        lastPollingReason: reason,
-        lastMonitoringAttemptAt: attemptedAt,
-        lastMonitoringSuccessAt: attemptedAt,
-        lastMonitoringErrors: monitoringErrors,
-    });
-
-    const jobsByPlatform = new Map<PlatformId, JobRecord[]>();
-    for (const job of ingested.newJobs) {
+    const otherByPlatform = new Map<PlatformId, JobRecord[]>();
+    for (const job of otherCandidates) {
         const platformId = resolveJobPlatformId(job);
-        const list = jobsByPlatform.get(platformId) ?? [];
+        const list = otherByPlatform.get(platformId) ?? [];
         list.push(job);
-        jobsByPlatform.set(platformId, list);
+        otherByPlatform.set(platformId, list);
     }
 
-    const platformHydrationResults = await Promise.all(
-        [...jobsByPlatform.entries()].map(async ([platformId, jobs]) => {
+    const hasDetailDependentFilters =
+        Boolean(settings.keywordsInclude.trim()) ||
+        Boolean(settings.keywordsExclude.trim()) ||
+        settings.minBudget > 0 ||
+        settings.minHiringRate > 0 ||
+        settings.maxDuration > 0 ||
+        settings.minClientAge > 0;
+
+    const otherHydrationResults = await Promise.all(
+        [...otherByPlatform.entries()].map(async ([platformId, jobs]) => {
             const monitoringAdapter = monitoringById.get(platformId);
+            const matched: JobRecord[] = [];
+            const filteredOut: JobRecord[] = [];
 
             if (isManualScan) {
-                const hydratedList = await mapConcurrent(
+                const hydratedEntries = await mapConcurrent(
                     jobs,
                     MANUAL_SCAN_CONCURRENCY,
                     async (job, index) => {
-                        if (platformId === 'khamsat' || !monitoringAdapter) {
-                            return job;
+                        if (!monitoringAdapter) {
+                            return { job, hydrated: true };
                         }
                         if (index >= MAX_MANUAL_SCAN_SYNC_HYDRATION_PER_PLATFORM) {
-                            return job;
+                            return { job, hydrated: false };
                         }
                         const remainingBudget = hydrationDeadline - Date.now();
                         if (remainingBudget <= 200) {
-                            return job;
+                            return { job, hydrated: false };
                         }
                         const timeoutMs = Math.min(MANUAL_SCAN_FETCH_TIMEOUT_MS, remainingBudget);
-                        return hydratePlatformJob(monitoringAdapter, job, { timeoutMs });
+                        return {
+                            job: await hydratePlatformJob(monitoringAdapter, job, { timeoutMs }),
+                            hydrated: true,
+                        };
                     }
                 );
-                return hydratedList.filter((hydrated) => applyJobFilters(hydrated, settings));
-            }
 
-            const platformHydrated: JobRecord[] = [];
+                for (const entry of hydratedEntries) {
+                    // When detail-dependent filters are active, leave unhydrated budget-skipped
+                    // jobs unseen so the next poll can hydrate and evaluate them accurately.
+                    if (!entry.hydrated && hasDetailDependentFilters) {
+                        continue;
+                    }
+                    if (applyJobFilters(entry.job, settings)) {
+                        matched.push(entry.job);
+                    } else {
+                        filteredOut.push(entry.job);
+                    }
+                }
+
+                return { matched, filteredOut };
+            }
 
             for (const job of jobs) {
                 let hydrated = job;
 
-                if (platformId !== 'khamsat' && monitoringAdapter) {
+                if (monitoringAdapter) {
                     if (monitoringAdapter.hydrationDelayMs) {
                         const last = lastHydrationTime.get(platformId) ?? 0;
                         const elapsed = Date.now() - last;
@@ -327,43 +349,37 @@ export async function runPollingCycle(options: {
                 }
 
                 if (applyJobFilters(hydrated, settings)) {
-                    platformHydrated.push(hydrated);
+                    matched.push(hydrated);
+                } else {
+                    filteredOut.push(hydrated);
                 }
             }
 
-            return platformHydrated;
+            return { matched, filteredOut };
         })
     );
 
-    const hydratedJobs = platformHydrationResults.flat();
+    for (const group of otherHydrationResults) {
+        matchingJobs.push(...group.matched);
+        rememberWithoutStats.push(...group.filteredOut);
+    }
+
+    if (rememberWithoutStats.length > 0) {
+        await storage.rememberJobsWithoutStats(rememberWithoutStats);
+    }
+
+    const ingested = await storage.ingestJobs(matchingJobs);
+    await storage.patchRuntimeState({
+        lastPollingReason: reason,
+        lastMonitoringAttemptAt: attemptedAt,
+        lastMonitoringSuccessAt: attemptedAt,
+        lastMonitoringErrors: monitoringErrors,
+    });
+
+    const hydratedJobs = ingested.newJobs;
 
     if (hydratedJobs.length > 0) {
         await storage.mergeRecentJobs(hydratedJobs);
-    }
-
-    if (isManualScan && jobsByPlatform.size > 0) {
-        const partiallyHydrated = hydratedJobs.filter(
-            (job) =>
-                resolveJobPlatformId(job) !== 'khamsat' &&
-                (!job.description || job.budget === 'غير محدد')
-        );
-        if (partiallyHydrated.length > 0) {
-            void Promise.resolve()
-                .then(async () => {
-                    const backgroundUpdated = await mapConcurrent(
-                        partiallyHydrated,
-                        2,
-                        async (job) => {
-                            const adapter = monitoringById.get(resolveJobPlatformId(job));
-                            return adapter ? hydratePlatformJob(adapter, job) : job;
-                        }
-                    );
-                    await storage.mergeRecentJobs(backgroundUpdated);
-                })
-                .catch((error) => {
-                    console.warn('[monitoring] background hydration error:', error);
-                });
-        }
     }
 
     return publishJobBatch({

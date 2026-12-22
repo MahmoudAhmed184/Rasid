@@ -47,6 +47,7 @@ export async function applyNafezlyProposalAutofill(input: {
         input.document,
         NAFEZLY_SELECTORS.autofill.durationInputs
     );
+    const resolvedAmountInput = amountInput && amountInput !== durationInput ? amountInput : null;
 
     if (input.draft.proposal) {
         setFormControlValue(proposalTextarea, input.draft.proposal, {
@@ -55,8 +56,8 @@ export async function applyNafezlyProposalAutofill(input: {
         });
     }
 
-    if (amountInput && input.draft.amount > 0) {
-        setFormControlValue(amountInput, String(input.draft.amount), {
+    if (resolvedAmountInput && input.draft.amount > 0) {
+        setFormControlValue(resolvedAmountInput, String(input.draft.amount), {
             highlightClassName: NAFEZLY_AUTOFILLED_CLASS,
             includeKeyboardEvents: true,
         });

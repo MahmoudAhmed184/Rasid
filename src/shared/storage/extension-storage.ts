@@ -195,8 +195,12 @@ export function createExtensionStorage(
     }
 
     async function touchLastCheck(reason: string): Promise<ExtensionStats> {
-        const runtime = await runtimeStorage.getRuntimeState();
-        return monitoringStorage.touchLastCheck(runtime, reason);
+        return enqueueIngest(async () => {
+            const runtime = await runtimeStorage.patchRuntimeState({
+                lastPollingReason: reason,
+            });
+            return monitoringStorage.touchLastCheck(runtime, reason, { skipRuntimeWrite: true });
+        });
     }
 
     return {

@@ -46,7 +46,12 @@ const minHiringRateRule: JobFilterRule = ({ job, settings }) => {
         return null;
     }
 
-    if (!job.hiringRate || !job.hiringRate.trim() || job.hiringRate.includes('بعد')) {
+    if (
+        !job.hiringRate ||
+        !job.hiringRate.trim() ||
+        job.hiringRate.includes('بعد') ||
+        !/[\d٠-٩۰-۹]/.test(job.hiringRate)
+    ) {
         return null;
     }
 

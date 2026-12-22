@@ -42,12 +42,12 @@ public static class AdminTokenComparer
         {
             if (rentedProvided is not null)
             {
-                ArrayPool<byte>.Shared.Return(rentedProvided);
+                ArrayPool<byte>.Shared.Return(rentedProvided, clearArray: true);
             }
 
             if (rentedExpected is not null)
             {
-                ArrayPool<byte>.Shared.Return(rentedExpected);
+                ArrayPool<byte>.Shared.Return(rentedExpected, clearArray: true);
             }
         }
     }

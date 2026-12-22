@@ -71,13 +71,30 @@ describe('background runtime message bus', () => {
         } satisfies BackgroundTransportResponse<'testSound'>);
     });
 
-    it('accepts trusted supported content-script hosts', async () => {
+    it('accepts trusted supported content-script hosts for content-script actions and rejects privileged actions', async () => {
         registerBackgroundRuntimeMessageBus({
             ensureReady: async () => undefined,
             handlers: createHandlers(),
         });
 
-        const responses = await triggerRuntimeMessage(
+        const allowedResponses = await triggerRuntimeMessage(
+            {
+                action: 'openChatBridgePrompt',
+                prompt: 'Draft prompt',
+            },
+            {
+                id: fakeBrowser.runtime.id,
+                url: 'https://sub.mostaql.com/project/1',
+            }
+        );
+
+        await vi.waitFor(() => expect(allowedResponses).toHaveLength(1));
+        expect(allowedResponses[0]).toMatchObject({
+            ok: true,
+            action: 'openChatBridgePrompt',
+        });
+
+        const privilegedResponses = await triggerRuntimeMessage(
             { action: 'testNotification' },
             {
                 id: fakeBrowser.runtime.id,
@@ -85,9 +102,9 @@ describe('background runtime message bus', () => {
             }
         );
 
-        await vi.waitFor(() => expect(responses).toHaveLength(1));
-        expect(responses[0]).toMatchObject({
-            ok: true,
+        await vi.waitFor(() => expect(privilegedResponses).toHaveLength(1));
+        expect(privilegedResponses[0]).toMatchObject({
+            ok: false,
             action: 'testNotification',
         });
     });

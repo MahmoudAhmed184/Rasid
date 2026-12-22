@@ -96,8 +96,10 @@ function createUniqueName(name: string, usedNames: Set<string>): string {
     }
 }
 
+const WINDOWS_RESERVED_FILENAME_PATTERN = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
+
 function sanitizeDownloadFilename(filename: string): string {
-    const safeName = filename
+    let safeName = filename
         // eslint-disable-next-line no-control-regex -- Control characters are invalid in filenames.
         .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
         .replace(/\s+/g, ' ')
@@ -105,7 +107,13 @@ function sanitizeDownloadFilename(filename: string): string {
         .replace(/^\.+|\.+$/g, '')
         .trim();
 
-    return safeName || 'rasid-export.zip';
+    if (!safeName || WINDOWS_RESERVED_FILENAME_PATTERN.test(safeName)) {
+        safeName = 'rasid-export.zip';
+    } else if (!safeName.toLowerCase().endsWith('.zip')) {
+        safeName = `${safeName}.zip`;
+    }
+
+    return safeName;
 }
 
 function getDosDateTime(date: Date): { readonly time: number; readonly date: number } {
@@ -307,6 +315,66 @@ function createZipBlob(entries: readonly ResolvedZipEntry[]): Blob {
     return new Blob(parts, { type: ZIP_MIME_TYPE });
 }
 
+async function readBoundedResponseBytes(
+    response: Response,
+    remainingBytes: number
+): Promise<ArrayBuffer> {
+    if (!response.body || typeof response.body.getReader !== 'function') {
+        const data = await response.arrayBuffer();
+
+        if (data.byteLength > MAX_REMOTE_FILE_BYTES) {
+            throw new Error('Attachment exceeds the per-file export limit.');
+        }
+
+        if (data.byteLength > remainingBytes) {
+            throw new Error('Attachment exceeds the remaining archive size limit.');
+        }
+
+        return data;
+    }
+
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let receivedBytes = 0;
+
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) {
+                break;
+            }
+            if (!value || value.byteLength === 0) {
+                continue;
+            }
+
+            receivedBytes += value.byteLength;
+
+            if (receivedBytes > MAX_REMOTE_FILE_BYTES) {
+                await reader.cancel().catch(() => undefined);
+                throw new Error('Attachment exceeds the per-file export limit.');
+            }
+
+            if (receivedBytes > remainingBytes) {
+                await reader.cancel().catch(() => undefined);
+                throw new Error('Attachment exceeds the remaining archive size limit.');
+            }
+
+            chunks.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+
+    const combined = new Uint8Array(receivedBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+
+    return combined.buffer;
+}
+
 async function readFileEntry(
     file: ZipEntryInput,
     remainingBytes: number
@@ -331,6 +399,11 @@ async function readFileEntry(
             signal: controller.signal,
         });
 
+        // Reject cross-origin redirects to disallowed hosts (e.g., localhost or untrusted origins).
+        if (response.url) {
+            parseAllowedRemoteUrl(response.url);
+        }
+
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}`);
         }
@@ -345,17 +418,7 @@ async function readFileEntry(
             throw new Error('Attachment exceeds the remaining archive size limit.');
         }
 
-        const data = await response.arrayBuffer();
-
-        if (data.byteLength > MAX_REMOTE_FILE_BYTES) {
-            throw new Error('Attachment exceeds the per-file export limit.');
-        }
-
-        if (data.byteLength > remainingBytes) {
-            throw new Error('Attachment exceeds the remaining archive size limit.');
-        }
-
-        return data;
+        return await readBoundedResponseBytes(response, remainingBytes);
     } finally {
         clearTimeout(timeoutId);
     }

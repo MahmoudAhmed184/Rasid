@@ -22,6 +22,7 @@ function runWxtZip(browser) {
     const result = spawnSync(executable, ['wxt', 'zip', '-b', browser, '--mv3'], {
         cwd: root,
         stdio: 'inherit',
+        shell: process.platform === 'win32',
     });
 
     if (result.status !== 0) {

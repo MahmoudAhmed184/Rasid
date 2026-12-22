@@ -213,8 +213,8 @@ describe('Mostaql platform adapter', () => {
             kind: 'retry',
             reason: 'Proposal text area is not ready yet.',
         });
-        expect(document.querySelector<HTMLInputElement>('input[name="cost"]')?.value).toBe('100');
-        expect(document.querySelector<HTMLInputElement>('input[name="period"]')?.value).toBe('2');
+        expect(document.querySelector<HTMLInputElement>('input[name="cost"]')?.value).toBe('');
+        expect(document.querySelector<HTMLInputElement>('input[name="period"]')?.value).toBe('');
 
         await expect(
             mostaqlAdapter.applyProposalAutofill({
