@@ -8,7 +8,7 @@ interface BootstrapPlatformAutofillOptions {
     readonly adapter: PlatformAdapter;
     readonly proposalRepository: Pick<
         ProposalRepository,
-        'getQueuedAutofill' | 'clearQueuedAutofill'
+        'getQueuedAutofill' | 'clearQueuedAutofill' | 'onQueuedAutofillChanged'
     >;
     readonly document?: Document;
     readonly pollIntervalMs?: number;
@@ -52,6 +52,24 @@ export function bootstrapPlatformAutofill(
     let observer: MutationObserver | null = null;
     let scheduledFrameId: number | null = null;
     let observedTargets: readonly Element[] = [];
+    let unsubscribeStorage: (() => void) | null = null;
+
+    function startPolling(): void {
+        if (disposed || autofillCompleted || intervalId !== null) {
+            return;
+        }
+
+        intervalId = window.setInterval(() => {
+            void maybeApplyQueuedAutofill();
+        }, pollIntervalMs);
+    }
+
+    function stopPolling(): void {
+        if (intervalId !== null) {
+            window.clearInterval(intervalId);
+            intervalId = null;
+        }
+    }
 
     function scheduleAutofillCheck(): void {
         if (disposed || autofillCompleted || scheduledFrameId !== null) {
@@ -119,13 +137,42 @@ export function bootstrapPlatformAutofill(
         }
     }
 
-    async function maybeApplyQueuedAutofill(): Promise<void> {
+    function handlePageHide(event: Event): void {
+        if ((event as PageTransitionEvent).persisted) {
+            if (scheduledFrameId !== null) {
+                cancelFrame(scheduledFrameId);
+                scheduledFrameId = null;
+            }
+            stopPolling();
+            disconnectObserver();
+            return;
+        }
+
+        dispose();
+    }
+
+    function handlePageShow(event: Event): void {
         if (
             disposed ||
-            autofillCompleted ||
-            autofillInFlight ||
+            !(event as PageTransitionEvent).persisted ||
             !options.adapter.isContextValid()
         ) {
+            return;
+        }
+
+        if (!autofillCompleted) {
+            void maybeApplyQueuedAutofill();
+            startPolling();
+        }
+    }
+
+    async function maybeApplyQueuedAutofill(): Promise<void> {
+        if (disposed || autofillCompleted || autofillInFlight) {
+            return;
+        }
+
+        if (!options.adapter.isContextValid()) {
+            dispose();
             return;
         }
 
@@ -166,10 +213,7 @@ export function bootstrapPlatformAutofill(
                 await options.proposalRepository.clearQueuedAutofill(options.adapter.id);
                 autofillCompleted = true;
                 disconnectObserver();
-                if (intervalId !== null) {
-                    window.clearInterval(intervalId);
-                    intervalId = null;
-                }
+                stopPolling();
             }
         } catch (error) {
             console.error('[platform-autofill]', error);
@@ -191,13 +235,29 @@ export function bootstrapPlatformAutofill(
             });
         }
 
+        if (typeof options.proposalRepository.onQueuedAutofillChanged === 'function') {
+            unsubscribeStorage = options.proposalRepository.onQueuedAutofillChanged(
+                options.adapter.id,
+                () => {
+                    if (disposed) {
+                        return;
+                    }
+                    if (!options.adapter.isContextValid()) {
+                        dispose();
+                        return;
+                    }
+                    autofillCompleted = false;
+                    void maybeApplyQueuedAutofill();
+                    startPolling();
+                }
+            );
+        }
+
         void maybeApplyQueuedAutofill();
+        startPolling();
 
-        intervalId = window.setInterval(() => {
-            void maybeApplyQueuedAutofill();
-        }, pollIntervalMs);
-
-        doc.defaultView?.addEventListener('pagehide', dispose, { once: true });
+        doc.defaultView?.addEventListener('pagehide', handlePageHide);
+        doc.defaultView?.addEventListener('pageshow', handlePageShow);
     }
 
     function dispose(): void {
@@ -207,18 +267,20 @@ export function bootstrapPlatformAutofill(
 
         disposed = true;
         doc.removeEventListener('DOMContentLoaded', init);
-        doc.defaultView?.removeEventListener('pagehide', dispose);
+        doc.defaultView?.removeEventListener('pagehide', handlePageHide);
+        doc.defaultView?.removeEventListener('pageshow', handlePageShow);
+
+        if (unsubscribeStorage) {
+            unsubscribeStorage();
+            unsubscribeStorage = null;
+        }
 
         if (scheduledFrameId !== null) {
             cancelFrame(scheduledFrameId);
             scheduledFrameId = null;
         }
 
-        if (intervalId !== null) {
-            window.clearInterval(intervalId);
-            intervalId = null;
-        }
-
+        stopPolling();
         disconnectObserver();
         observer = null;
     }
