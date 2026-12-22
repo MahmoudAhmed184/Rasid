@@ -49,6 +49,7 @@ function commandOutput(command, args) {
     const result = spawnSync(command, args, {
         cwd: root,
         encoding: 'utf8',
+        shell: process.platform === 'win32',
     });
 
     return result.status === 0 ? result.stdout.trim() : null;
