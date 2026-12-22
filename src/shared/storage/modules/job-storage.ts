@@ -1,10 +1,26 @@
 import { MAX_RECENT_JOBS } from '../schema';
 import type { JobRecord, ProjectAttachment } from '../../../entities/job/model';
-import { inferSupportedPlatformIdFromUrl, isPlatformId } from '../../../entities/platform/model';
+import {
+    inferSupportedPlatformIdFromUrl,
+    isPlatformId,
+    normalizeSupportedPlatformUrl,
+} from '../../../entities/platform/model';
 import { getJobRecordKey } from '../../../entities/job/identity';
 
 function isObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
+}
+
+function stripUndefinedFields<T extends object>(record: T): Partial<T> {
+    const result: Partial<T> = {};
+
+    for (const [key, value] of Object.entries(record)) {
+        if (value !== undefined) {
+            (result as Record<string, unknown>)[key] = value;
+        }
+    }
+
+    return result;
 }
 
 export function normalizeText(value: unknown, fallback = ''): string {
@@ -26,13 +42,24 @@ export function normalizeAttachments(value: unknown): ProjectAttachment[] | unde
         return undefined;
     }
 
-    const attachments = value
-        .filter((attachment): attachment is Record<string, unknown> => isObject(attachment))
-        .map((attachment) => ({
+    const attachments: ProjectAttachment[] = [];
+
+    for (const attachment of value) {
+        if (!isObject(attachment)) {
+            continue;
+        }
+
+        const safeUrl = normalizeSupportedPlatformUrl(normalizeText(attachment.url));
+
+        if (!safeUrl) {
+            continue;
+        }
+
+        attachments.push({
             name: normalizeText(attachment.name),
-            url: normalizeText(attachment.url),
-        }))
-        .filter((attachment) => attachment.url.length > 0);
+            url: safeUrl,
+        });
+    }
 
     return attachments.length > 0 ? attachments : undefined;
 }
@@ -44,25 +71,27 @@ export function normalizeJob(value: unknown): JobRecord | null {
 
     const id = normalizeText(value.id);
     const title = normalizeText(value.title);
-    const url = normalizeText(value.url);
+    const safeUrl = normalizeSupportedPlatformUrl(normalizeText(value.url));
 
-    if (!id || !title || !url) {
+    if (!id || !title || !safeUrl) {
         return null;
     }
 
-    const platformId = isPlatformId(value.platformId)
-        ? value.platformId
-        : inferSupportedPlatformIdFromUrl(url);
+    const urlPlatformId = inferSupportedPlatformIdFromUrl(safeUrl);
 
-    if (!platformId) {
+    if (!urlPlatformId) {
+        return null;
+    }
+
+    if (isPlatformId(value.platformId) && value.platformId !== urlPlatformId) {
         return null;
     }
 
     return {
         id,
         title,
-        url,
-        platformId,
+        url: safeUrl,
+        platformId: urlPlatformId,
         budget: normalizeOptionalText(value.budget),
         description: normalizeOptionalText(value.description),
         duration: normalizeOptionalText(value.duration),
@@ -115,11 +144,17 @@ export function mergeJobs(existing: JobRecord[], incoming: JobRecord[]): JobReco
         }
 
         const jobKey = getJobRecordKey(job);
+        const current = jobsById.get(jobKey);
 
-        jobsById.set(jobKey, {
-            ...jobsById.get(jobKey),
-            ...job,
-        });
+        jobsById.set(
+            jobKey,
+            current
+                ? {
+                      ...current,
+                      ...stripUndefinedFields(job),
+                  }
+                : job
+        );
     }
 
     return sortJobs([...jobsById.values()]).slice(0, MAX_RECENT_JOBS);

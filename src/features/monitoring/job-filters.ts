@@ -20,7 +20,7 @@ export type JobFilterRule = (input: JobFilterContext) => JobFilterFailure | null
 function parseTerms(value: string): readonly string[] {
     return value
         .toLowerCase()
-        .split(',')
+        .split(/[,،]/)
         .map((entry) => entry.trim())
         .filter(Boolean);
 }
@@ -68,6 +68,11 @@ const includeKeywordRule: JobFilterRule = ({ job, settings }) => {
     }
 
     const includeTerms = parseTerms(settings.keywordsInclude);
+
+    if (includeTerms.length === 0) {
+        return null;
+    }
+
     const tagsText = (job.tags ?? []).join(' ');
     const text = `${job.title} ${job.description ?? ''} ${tagsText}`.toLowerCase();
 
@@ -87,6 +92,11 @@ const excludeKeywordRule: JobFilterRule = ({ job, settings }) => {
     }
 
     const excludeTerms = parseTerms(settings.keywordsExclude);
+
+    if (excludeTerms.length === 0) {
+        return null;
+    }
+
     const tagsText = (job.tags ?? []).join(' ');
     const text = `${job.title} ${job.description ?? ''} ${tagsText}`.toLowerCase();
 

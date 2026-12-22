@@ -682,4 +682,27 @@ describe('notification service', () => {
         expect(createFinished).toBe(true);
         expect(storeFinished).toBe(true);
     });
+
+    it('omits the Open Link button on admin notifications with disallowed URLs', async () => {
+        useBrowserBuild('chrome');
+        const create = vi.spyOn(fakeBrowser.notifications, 'create');
+        const { storage, payloads } = createStorage();
+        const service = createNotificationService(storage as unknown as ExtensionStorage);
+
+        const id = await service.showAdminMessageNotification({
+            id: 'adm-unsafe',
+            message: 'Important update',
+            url: 'https://evil.example/phish',
+            receivedAt: '2026-05-22T12:00:00.000Z',
+            read: false,
+        });
+
+        expect(payloads.has(id)).toBe(false);
+        expect(create).toHaveBeenCalledWith(
+            id,
+            expect.not.objectContaining({
+                buttons: expect.anything(),
+            })
+        );
+    });
 });

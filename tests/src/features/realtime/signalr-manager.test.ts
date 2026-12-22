@@ -585,4 +585,44 @@ describe('SignalR manager', () => {
 
         await expect(manager.handleAlarm(createAlarm('unknown-alarm'))).resolves.toBe(false);
     });
+
+    it('does not double-trigger polling fallback when signalr:lease fires after lease expiry on a live connection', async () => {
+        let currentTime = new Date('2026-05-22T12:00:00.000Z');
+        const storage = createStorage(DEFAULT_SETTINGS);
+        const onPollingFallback = vi.fn(async () => undefined);
+        const onAdminMessageReceived = vi.fn(async () => undefined);
+        const logger = {
+            info: vi.fn(),
+            warn: vi.fn(),
+            error: vi.fn(),
+        };
+        const manager = createSignalRManager({
+            storage: storage as unknown as ExtensionStorage,
+            onJobsReceived: async () => undefined,
+            onPollingFallback,
+            onAdminMessageReceived,
+            logger,
+            now: () => currentTime,
+        });
+
+        await manager.bootstrap('worker-start');
+        const liveConnection = signalrMock.connections.at(-1);
+
+        // Invalid non-string url on AdminMessageReceived must be rejected
+        liveConnection?.handlers.AdminMessageReceived?.({
+            id: 'adm-1',
+            message: 'Hello',
+            createdAt: '2026-05-22T12:00:00.000Z',
+            url: 12345,
+        });
+        expect(onAdminMessageReceived).not.toHaveBeenCalled();
+
+        // Advance time past lease expiry while live connection is still in memory
+        currentTime = new Date('2026-05-22T12:15:00.000Z');
+        await manager.handleAlarm(createAlarm('signalr:lease'));
+
+        expect(liveConnection?.stop).toHaveBeenCalledOnce();
+        expect(onPollingFallback).toHaveBeenCalledTimes(1);
+        expect(onPollingFallback).toHaveBeenCalledWith('signalr-lease-window-ended');
+    });
 });

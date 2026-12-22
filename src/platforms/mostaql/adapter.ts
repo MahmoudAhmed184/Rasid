@@ -314,6 +314,11 @@ function extractProposalSource(input: {
         return null;
     }
 
+    const attachments =
+        projectData.attachments && projectData.attachments.length > 0
+            ? projectData.attachments
+            : undefined;
+
     return {
         trackedProject: {
             id: projectId,
@@ -327,6 +332,7 @@ function extractProposalSource(input: {
             duration: duration || undefined,
             clientName: projectData.clientName || undefined,
             publishDate: projectData.publishDate || undefined,
+            attachments,
         },
         aiContext: {
             title,
@@ -346,6 +352,7 @@ function extractProposalSource(input: {
             clientJoined: projectData.clientJoined || undefined,
             clientType: projectData.clientType || undefined,
             communications: projectData.communications || undefined,
+            attachments,
         },
         minBudget: parseBudgetFloor(budget) || getBudgetFromPage(),
         durationDays: parseDurationDays(duration),

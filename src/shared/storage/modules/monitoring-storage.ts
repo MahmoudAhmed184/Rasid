@@ -23,7 +23,10 @@ export interface IngestedJobsResult {
 
 function normalizeStats(value: unknown): ExtensionStats {
     if (!isObject(value)) {
-        return { ...DEFAULT_STATS };
+        return {
+            ...DEFAULT_STATS,
+            todayDate: new Date().toDateString(),
+        };
     }
 
     return {

@@ -45,7 +45,8 @@ function isAdminMessagePayload(value: unknown): value is AdminMessagePayload {
         typeof v.id === 'string' &&
         typeof v.message === 'string' &&
         v.message.length > 0 &&
-        typeof v.createdAt === 'string'
+        typeof v.createdAt === 'string' &&
+        (v.url === undefined || v.url === null || typeof v.url === 'string')
     );
 }
 
@@ -180,6 +181,10 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
     }
 
     async function healSuspendedLiveSession(reason: string): Promise<string | null> {
+        if (connection !== null) {
+            return null;
+        }
+
         const runtime = await options.storage.getRuntimeState();
         const signalr = runtime.signalr;
         const currentTime = now();
@@ -238,7 +243,11 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
             return;
         }
 
-        await refreshLeaseFromEvent(serverUrl);
+        try {
+            await refreshLeaseFromEvent(serverUrl);
+        } catch (error) {
+            logger.error('SignalR lease refresh failed:', error);
+        }
 
         try {
             await options.onJobsReceived(jobs);
@@ -251,8 +260,17 @@ export function createSignalRManager(options: SignalRManagerOptions): SignalRMan
         const reason = 'signalr-closed';
         connection = null;
 
-        await scheduleReconnect(reason);
-        await options.onPollingFallback(reason);
+        try {
+            await scheduleReconnect(reason);
+        } catch (scheduleError) {
+            logger.error('SignalR reconnect scheduling failed:', scheduleError);
+        }
+
+        try {
+            await options.onPollingFallback(reason);
+        } catch (fallbackError) {
+            logger.error('SignalR close fallback polling failed:', fallbackError);
+        }
 
         logger.warn(
             'SignalR connection closed, polling fallback enabled:',

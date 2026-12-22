@@ -167,5 +167,14 @@ describe('shared parsing helpers', () => {
         expect(parseJobPostedAt('5 دقائق تقريبا', now)?.toISOString()).toBe(
             '2026-11-14T11:55:00.000Z'
         );
+        expect(parseJobPostedAt('منذ اسبوع', now)?.toISOString()).toBe('2026-11-07T12:00:00.000Z');
+        expect(parseJobPostedAt('منذ اسبوعين', now)?.toISOString()).toBe(
+            '2026-10-31T12:00:00.000Z'
+        );
+        expect(parseJobPostedAt('منذ 3 ايام', now)?.toISOString()).toBe('2026-11-11T12:00:00.000Z');
+        expect(parseJobPostedAt('منذ امس', now)?.toISOString()).toBe('2026-11-13T12:00:00.000Z');
+        expect(parseDurationDays('سنة')).toBe(365);
+        expect(parseDurationDays('سنتين')).toBe(730);
+        expect(parseDurationDays('2 سنة')).toBe(730);
     });
 });

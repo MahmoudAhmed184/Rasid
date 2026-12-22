@@ -91,16 +91,16 @@ function isTabReady(tab?: { status?: string; url?: string }): boolean {
 async function waitForTabComplete(
     tabId: number,
     timeoutMs = TAB_COMPLETE_WAIT_TIMEOUT_MS
-): Promise<void> {
+): Promise<string | undefined> {
     if (!browser.tabs?.onUpdated && !browser.tabs?.get) {
-        return;
+        return undefined;
     }
 
     if (browser.tabs.get) {
         try {
             const currentTab = await browser.tabs.get(tabId);
             if (isTabReady(currentTab)) {
-                return;
+                return currentTab.url;
             }
         } catch {
             // Ignore tab retrieval errors
@@ -111,7 +111,7 @@ async function waitForTabComplete(
         let settled = false;
         let pollTimer: ReturnType<typeof setInterval> | undefined;
 
-        const cleanup = () => {
+        const cleanup = (resolvedUrl?: string) => {
             if (settled) {
                 return;
             }
@@ -134,7 +134,7 @@ async function waitForTabComplete(
                     // Ignore listener removal errors
                 }
             }
-            resolve();
+            resolve(resolvedUrl);
         };
 
         const timer = setTimeout(() => {
@@ -143,7 +143,7 @@ async function waitForTabComplete(
 
         const onUpdatedListener = (
             updatedTabId: number,
-            changeInfo: { status?: string },
+            changeInfo: { status?: string; url?: string },
             tab?: { status?: string; url?: string }
         ) => {
             if (updatedTabId !== tabId) {
@@ -151,13 +151,13 @@ async function waitForTabComplete(
             }
 
             if (isTabReady(tab)) {
-                cleanup();
+                cleanup(tab?.url ?? changeInfo.url);
                 return;
             }
 
             if (changeInfo.status === 'complete') {
                 if (tab && isTabReady(tab)) {
-                    cleanup();
+                    cleanup(tab.url ?? changeInfo.url);
                     return;
                 }
 
@@ -166,7 +166,7 @@ async function waitForTabComplete(
                         .get(tabId)
                         .then((fetchedTab) => {
                             if (isTabReady(fetchedTab)) {
-                                cleanup();
+                                cleanup(fetchedTab.url);
                             }
                         })
                         .catch(() => undefined);
@@ -197,7 +197,7 @@ async function waitForTabComplete(
                     ?.get?.(tabId)
                     .then((tab) => {
                         if (isTabReady(tab)) {
-                            cleanup();
+                            cleanup(tab.url);
                         }
                     })
                     .catch(() => {
@@ -210,11 +210,14 @@ async function waitForTabComplete(
 
 function monitorBridgeTabNavigation(
     deps: BackgroundRuntimeHandlerDependencies,
+    activeMonitors: Map<number, () => void>,
     tabId: number,
     timeoutMs = TAB_NAVIGATION_MONITOR_TIMEOUT_MS
-): void {
+): () => void {
+    activeMonitors.get(tabId)?.();
+
     if (!browser.tabs?.onUpdated?.addListener) {
-        return;
+        return () => undefined;
     }
 
     let settled = false;
@@ -224,6 +227,9 @@ function monitorBridgeTabNavigation(
             return;
         }
         settled = true;
+        if (activeMonitors.get(tabId) === cleanup) {
+            activeMonitors.delete(tabId);
+        }
         clearTimeout(timer);
         if (browser.tabs?.onUpdated?.removeListener) {
             try {
@@ -299,10 +305,31 @@ function monitorBridgeTabNavigation(
         void checkAndInject();
     };
 
+    activeMonitors.set(tabId, cleanup);
     browser.tabs.onUpdated.addListener(onUpdatedListener);
     if (browser.tabs?.onRemoved?.addListener) {
         browser.tabs.onRemoved.addListener(onRemovedListener);
     }
+
+    return cleanup;
+}
+
+async function resolveCurrentTabUrl(
+    tabId: number,
+    fallbackUrl?: string
+): Promise<string | undefined> {
+    if (browser.tabs?.get) {
+        try {
+            const refreshed = await browser.tabs.get(tabId);
+            if (refreshed?.url && isTabReady({ status: 'complete', url: refreshed.url })) {
+                return refreshed.url;
+            }
+        } catch {
+            // Ignore tab retrieval errors
+        }
+    }
+
+    return fallbackUrl;
 }
 
 async function resolveChatBridgeTab(chatUrl: string): Promise<{
@@ -321,8 +348,13 @@ async function resolveChatBridgeTab(chatUrl: string): Promise<{
     if (!existingTab) {
         const alternateHost = chatUrl.includes('chatgpt.com') ? 'chat.openai.com' : 'chatgpt.com';
         try {
-            const alternateTabs = await browser.tabs.query({ url: `https://${alternateHost}/*` });
-            existingTab = alternateTabs.find((tab) => typeof tab.id === 'number');
+            const alternateUrl = `https://${alternateHost}/`;
+            if (await hasChatBridgePermission(alternateUrl)) {
+                const alternateTabs = await browser.tabs.query({
+                    url: `https://${alternateHost}/*`,
+                });
+                existingTab = alternateTabs.find((tab) => typeof tab.id === 'number');
+            }
         } catch {
             // Ignore alternate host query error
         }
@@ -341,14 +373,16 @@ async function resolveChatBridgeTab(chatUrl: string): Promise<{
             }
         }
 
+        let resolvedUrl = existingTab.url;
         if (existingTab.status === 'loading') {
-            await waitForTabComplete(existingTab.id);
+            const completedUrl = await waitForTabComplete(existingTab.id);
+            resolvedUrl = completedUrl || (await resolveCurrentTabUrl(existingTab.id, resolvedUrl));
         }
 
         return {
             tabId: existingTab.id,
             tabStatus: 'focused',
-            chatUrl: existingTab.url,
+            chatUrl: resolvedUrl,
         };
     }
 
@@ -369,14 +403,16 @@ async function resolveChatBridgeTab(chatUrl: string): Promise<{
         }
     }
 
+    let resolvedUrl = createdTab.url;
     if (!isTabReady(createdTab)) {
-        await waitForTabComplete(createdTab.id);
+        const completedUrl = await waitForTabComplete(createdTab.id);
+        resolvedUrl = completedUrl || (await resolveCurrentTabUrl(createdTab.id, resolvedUrl));
     }
 
     return {
         tabId: createdTab.id,
         tabStatus: 'created',
-        chatUrl: createdTab.url,
+        chatUrl: resolvedUrl,
     };
 }
 
@@ -395,6 +431,7 @@ async function injectChatBridge(tabId: number): Promise<void> {
 
 async function openChatBridgePrompt(
     deps: BackgroundRuntimeHandlerDependencies,
+    activeMonitors: Map<number, () => void>,
     message: BackgroundMessageRequestMap['openChatBridgePrompt']
 ): Promise<BackgroundMessageResponseMap['openChatBridgePrompt']> {
     if (!browser.tabs || !browser.permissions || !browser.scripting) {
@@ -443,12 +480,15 @@ async function openChatBridgePrompt(
         };
     }
 
+    let stopMonitoring: (() => void) | undefined;
+
     try {
         const targetChatUrl = tab.chatUrl || chatUrl;
         await deps.proposalRepository.setPendingBridgePrompt(message.prompt, targetChatUrl);
-        monitorBridgeTabNavigation(deps, tab.tabId);
+        stopMonitoring = monitorBridgeTabNavigation(deps, activeMonitors, tab.tabId);
         await injectChatBridge(tab.tabId);
     } catch (error) {
+        stopMonitoring?.();
         return {
             success: false,
             reason: 'injection-failed',
@@ -522,6 +562,8 @@ async function downloadZip(
 export function createBackgroundRuntimeHandlers(
     deps: BackgroundRuntimeHandlerDependencies
 ): BackgroundMessageHandlerMap {
+    const activeBridgeTabMonitors = new Map<number, () => void>();
+
     return {
         checkNow: () => deps.runPolling('manual-check'),
         async testNotification() {
@@ -535,7 +577,9 @@ export function createBackgroundRuntimeHandlers(
             return { success: true } as const;
         },
         async updateAlarm(message) {
-            await deps.storage.updateSettings({ interval: message.interval });
+            if (message.interval !== undefined) {
+                await deps.storage.updateSettings({ interval: message.interval });
+            }
             await deps.signalr.bootstrap('settings-updated');
             return { success: true } as const;
         },
@@ -556,7 +600,8 @@ export function createBackgroundRuntimeHandlers(
             return debugFetchMonitoringSources(enabledMonitoring);
         },
         generateProposal: (message) => deps.proposals.generate(message.templateId, message.context),
-        openChatBridgePrompt: (message) => openChatBridgePrompt(deps, message),
+        openChatBridgePrompt: (message) =>
+            openChatBridgePrompt(deps, activeBridgeTabMonitors, message),
         downloadZip: (message) => downloadZip(deps, message),
     };
 }

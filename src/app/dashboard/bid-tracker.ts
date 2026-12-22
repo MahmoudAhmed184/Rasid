@@ -236,7 +236,7 @@ export function createBidTracker(root: Document) {
         if (status.includes('مكتمل')) {
             return 'bid-status-completed';
         }
-        if (status.includes('مستبعد') || status.includes('مُغلق')) {
+        if (status.includes('مستبعد') || status.includes('مُغلق') || status.includes('مغلق')) {
             return 'bid-status-rejected';
         }
         if (status.includes('انتظار')) {
@@ -455,7 +455,7 @@ export function createBidTracker(root: Document) {
                 let msLeft = Number.parseInt(element.dataset.msLeft ?? '0', 10);
 
                 if (Number.isNaN(msLeft) || msLeft <= 0) {
-                    element.textContent = 'متاح الآن!';
+                    element.textContent = t('bids.available_now');
                     element.style.color = 'var(--success)';
                     return;
                 }
@@ -507,7 +507,7 @@ export function createBidTracker(root: Document) {
             startCountdowns();
             isLoaded = true;
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'حدث خطأ غير متوقع';
+            const message = error instanceof Error ? error.message : t('common.unknown_error');
             console.error('Bid tracker load failed:', error);
             showErrorState(message);
             isLoaded = false;
@@ -526,6 +526,14 @@ export function createBidTracker(root: Document) {
         isLoaded = false;
         clearCountdowns();
         await load();
+    }
+
+    async function refreshIfLoaded() {
+        if (!isLoaded) {
+            return;
+        }
+
+        await refresh();
     }
 
     function bind() {
@@ -557,5 +565,6 @@ export function createBidTracker(root: Document) {
         destroy,
         initOnce,
         refresh,
+        refreshIfLoaded,
     };
 }

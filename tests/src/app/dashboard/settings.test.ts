@@ -1066,4 +1066,57 @@ describe('dashboard settings form', () => {
         expect(setTimeoutMock).toHaveBeenCalledWith(expect.any(Function), 3500);
         expect(clearTimeoutMock).toHaveBeenCalledWith(123);
     });
+
+    it('notifies background via updateAlarm when toggling systemEnabled and skips SignalR reconnect when saving while disabled', async () => {
+        const { browser } = await import('wxt/browser');
+        const originalContains = browser.permissions.contains;
+        backgroundMessages.requestUpdateAlarm.mockClear();
+        backgroundMessages.requestReconnectSignalR.mockClear();
+        backgroundMessages.requestDisconnectSignalR.mockClear();
+
+        try {
+            Object.defineProperty(browser.permissions, 'contains', {
+                configurable: true,
+                value: vi.fn(async () => true),
+            });
+
+            const document = installSettingsDom();
+            const repositories = createRepositories({
+                ...DEFAULT_SETTINGS,
+                systemEnabled: true,
+                notificationMode: 'auto',
+            });
+            const form = createSettingsForm(document, { repositories });
+
+            form.bind();
+            form.apply(await repositories.settingsRepository.get());
+
+            const toggle = document.getElementById('systemToggle') as HTMLInputElement;
+            toggle.checked = false;
+            toggle.dispatchEvent(new Event('change'));
+
+            await vi.waitFor(() =>
+                expect(backgroundMessages.requestUpdateAlarm).toHaveBeenCalledWith()
+            );
+
+            backgroundMessages.requestUpdateAlarm.mockClear();
+            backgroundMessages.requestReconnectSignalR.mockClear();
+            backgroundMessages.requestDisconnectSignalR.mockClear();
+
+            (document.getElementById('saveAllBtn') as HTMLButtonElement).click();
+
+            await vi.waitFor(() =>
+                expect(backgroundMessages.requestUpdateAlarm).toHaveBeenCalledWith(
+                    DEFAULT_SETTINGS.interval
+                )
+            );
+            expect(backgroundMessages.requestReconnectSignalR).not.toHaveBeenCalled();
+            expect(backgroundMessages.requestDisconnectSignalR).not.toHaveBeenCalled();
+        } finally {
+            Object.defineProperty(browser.permissions, 'contains', {
+                configurable: true,
+                value: originalContains,
+            });
+        }
+    });
 });

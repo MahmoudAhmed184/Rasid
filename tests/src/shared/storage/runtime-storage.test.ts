@@ -109,11 +109,18 @@ describe('runtime storage normalization', () => {
         expect(runtime.lastMonitoringErrors.bad).toBeUndefined();
     });
 
-    it('returns default runtime for malformed stored runtime values', () => {
-        expect(normalizeRuntime(null)).toEqual({
+    it('returns default runtime for malformed stored runtime values without sharing mutable error maps', () => {
+        const first = normalizeRuntime(null);
+        expect(first).toEqual({
             ...DEFAULT_RUNTIME_STATE,
             signalr: { ...DEFAULT_RUNTIME_STATE.signalr },
+            lastMonitoringErrors: {},
         });
+        first.lastMonitoringErrors.mostaql = {
+            message: 'mutated',
+            failedAt: '2026-05-22T12:00:00.000Z',
+        };
+        expect(normalizeRuntime(null).lastMonitoringErrors).toEqual({});
         expect(normalizeRuntime({ lastPollingReason: 123 })).toMatchObject({
             lastPollingReason: null,
             lastMonitoringAttemptAt: null,

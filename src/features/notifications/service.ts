@@ -158,7 +158,9 @@ export function createNotificationService(
                 if (url) {
                     await browser.tabs.create({ url });
                 }
-            })();
+            })().catch((error) => {
+                console.warn('[notifications] failed to handle notification click', error);
+            });
         });
 
         if (import.meta.env.BROWSER !== 'firefox') {
@@ -170,7 +172,12 @@ export function createNotificationService(
                     if (url) {
                         await browser.tabs.create({ url });
                     }
-                })();
+                })().catch((error) => {
+                    console.warn(
+                        '[notifications] failed to handle notification button click',
+                        error
+                    );
+                });
             });
         }
 
@@ -273,7 +280,7 @@ export function createNotificationService(
                               iconUrl: getNotificationIcon(undefined),
                               title: t('notification.dev_alert'),
                               message: msg.message,
-                              buttons: msg.url
+                              buttons: payloadUrl
                                   ? [{ title: t('notification.open_link') }]
                                   : undefined,
                           }
@@ -283,7 +290,7 @@ export function createNotificationService(
         } catch (error) {
             if (payloadUrl) {
                 await storePromise.catch(() => undefined);
-                await storage.removeNotificationPayload(notificationId);
+                await storage.removeNotificationPayload(notificationId).catch(() => undefined);
             }
             throw error;
         }

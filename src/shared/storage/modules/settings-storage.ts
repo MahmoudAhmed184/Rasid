@@ -195,22 +195,30 @@ export function createSettingsStorage(
         getSettings,
         async updateSettings(patch) {
             const current = sanitizeSettingsForPersistentStorage(await getSettings());
-            const hasApiKeyPatch = Object.prototype.hasOwnProperty.call(patch, 'aiApiKey');
+            const definedPatch: Partial<ExtensionSettings> = {};
+
+            for (const [key, value] of Object.entries(patch)) {
+                if (value !== undefined) {
+                    (definedPatch as Record<string, unknown>)[key] = value;
+                }
+            }
+
+            const hasApiKeyPatch = typeof definedPatch.aiApiKey === 'string';
 
             if (aiSecrets && hasApiKeyPatch) {
-                await aiSecrets.setAiApiKey(patch.aiApiKey ?? '');
+                await aiSecrets.setAiApiKey(definedPatch.aiApiKey ?? '');
             }
 
             const next = sanitizeSettingsForPersistentStorage(
                 normalizeSettings({
                     ...current,
-                    ...patch,
+                    ...definedPatch,
                     aiApiKey: '',
                 })
             );
 
-            if (patch.language === 'ar' || patch.language === 'en') {
-                await client.set({ [STORAGE_FIELDS.language]: patch.language });
+            if (definedPatch.language === 'ar' || definedPatch.language === 'en') {
+                await client.set({ [STORAGE_FIELDS.language]: definedPatch.language });
             }
 
             await client.set({ [STORAGE_FIELDS.settings]: next });
@@ -219,7 +227,7 @@ export function createSettingsStorage(
                 ...next,
                 aiApiKey: aiSecrets
                     ? await aiSecrets.getAiApiKey()
-                    : normalizeAiApiKey(patch.aiApiKey),
+                    : normalizeAiApiKey(definedPatch.aiApiKey),
             };
         },
         async getNotificationsEnabled() {
@@ -258,7 +266,21 @@ export function createSettingsStorage(
         },
         async setLanguage(language: AppLanguage): Promise<AppLanguage> {
             const valid: AppLanguage = language === 'en' ? 'en' : 'ar';
-            await client.set({ [STORAGE_FIELDS.language]: valid });
+            const settingsResponse = await client.get(STORAGE_FIELDS.settings);
+            const rawSettings = settingsResponse[STORAGE_FIELDS.settings];
+
+            if (isObject(rawSettings)) {
+                await client.set({
+                    [STORAGE_FIELDS.language]: valid,
+                    [STORAGE_FIELDS.settings]: {
+                        ...rawSettings,
+                        language: valid,
+                    },
+                });
+            } else {
+                await client.set({ [STORAGE_FIELDS.language]: valid });
+            }
+
             return valid;
         },
     };

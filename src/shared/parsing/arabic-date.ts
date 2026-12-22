@@ -227,7 +227,7 @@ export function parseRelativeDurationMs(text: string): number | null {
             matchedAny = true;
             continue;
         }
-        const yearMatch = segment.match(/^(\d+)\s*(?:سنة|سنوات|عام|أعوام)$/i);
+        const yearMatch = segment.match(/^(\d+)\s*(?:سنة|سنوات|عام|أعوام|اعوام)$/i);
         if (yearMatch) {
             totalMs += Number(yearMatch[1]) * 365 * 24 * 60 * 60 * 1000;
             lastUnit = 'year';
@@ -248,7 +248,7 @@ export function parseRelativeDurationMs(text: string): number | null {
             matchedAny = true;
             continue;
         }
-        const monthMatch = segment.match(/^(\d+)\s*(?:شهر|أشهر|شهور)$/i);
+        const monthMatch = segment.match(/^(\d+)\s*(?:شهر|أشهر|اشهر|شهور)$/i);
         if (monthMatch) {
             totalMs += Number(monthMatch[1]) * 30 * 24 * 60 * 60 * 1000;
             lastUnit = 'month';
@@ -257,19 +257,19 @@ export function parseRelativeDurationMs(text: string): number | null {
         }
 
         // Weeks
-        if (/^أسبوع$/i.test(segment)) {
+        if (/^(?:أسبوع|اسبوع)$/i.test(segment)) {
             totalMs += 7 * 24 * 60 * 60 * 1000;
             lastUnit = 'week';
             matchedAny = true;
             continue;
         }
-        if (/^(?:أسبوعان|أسبوعين)$/i.test(segment)) {
+        if (/^(?:أسبوعان|أسبوعين|اسبوعان|اسبوعين)$/i.test(segment)) {
             totalMs += 14 * 24 * 60 * 60 * 1000;
             lastUnit = 'week';
             matchedAny = true;
             continue;
         }
-        const weekMatch = segment.match(/^(\d+)\s*(?:أسبوع|أسابيع)$/i);
+        const weekMatch = segment.match(/^(\d+)\s*(?:أسبوع|اسبوع|أسابيع|اسابيع)$/i);
         if (weekMatch) {
             totalMs += Number(weekMatch[1]) * 7 * 24 * 60 * 60 * 1000;
             lastUnit = 'week';
@@ -278,7 +278,7 @@ export function parseRelativeDurationMs(text: string): number | null {
         }
 
         // Days
-        if (/^(?:يوم|أمس)$/i.test(segment)) {
+        if (/^(?:يوم|أمس|امس)$/i.test(segment)) {
             totalMs += 24 * 60 * 60 * 1000;
             lastUnit = 'day';
             matchedAny = true;
@@ -290,7 +290,7 @@ export function parseRelativeDurationMs(text: string): number | null {
             matchedAny = true;
             continue;
         }
-        const dayMatch = segment.match(/^(\d+)\s*(?:يوم|أيام)$/i);
+        const dayMatch = segment.match(/^(\d+)\s*(?:يوم|أيام|ايام)$/i);
         if (dayMatch) {
             totalMs += Number(dayMatch[1]) * 24 * 60 * 60 * 1000;
             lastUnit = 'day';

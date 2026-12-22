@@ -197,6 +197,7 @@ export function injectMessageExporter(downloads: DownloadServices): PlatformDisp
             clickCount++;
             if (clickTimer) {
                 clearTimeout(clickTimer);
+                clickTimer = null;
             }
 
             if (clickCount >= 2) {
@@ -210,6 +211,8 @@ export function injectMessageExporter(downloads: DownloadServices): PlatformDisp
 
                 try {
                     await executeExportAll(downloads);
+                } catch (error) {
+                    console.error('[export] failed to export messages:', error);
                 } finally {
                     btn.disabled = false;
                     btn.style.opacity = originalStyle.opacity;
@@ -219,6 +222,7 @@ export function injectMessageExporter(downloads: DownloadServices): PlatformDisp
             } else {
                 clickTimer = setTimeout(() => {
                     clickCount = 0;
+                    clickTimer = null;
                 }, 600);
             }
         })();
@@ -237,6 +241,10 @@ export function injectMessageExporter(downloads: DownloadServices): PlatformDisp
     targetPanel.after(btn);
 
     return () => {
+        if (clickTimer) {
+            clearTimeout(clickTimer);
+            clickTimer = null;
+        }
         unsubscribeLang();
         btn.remove();
     };
@@ -267,6 +275,7 @@ export function injectProjectExporter(downloads: DownloadServices): PlatformDisp
             clickCount++;
             if (clickTimer) {
                 clearTimeout(clickTimer);
+                clickTimer = null;
             }
 
             if (clickCount >= 2) {
@@ -280,6 +289,8 @@ export function injectProjectExporter(downloads: DownloadServices): PlatformDisp
 
                 try {
                     await executeExportAll(downloads);
+                } catch (error) {
+                    console.error('[export] failed to export project:', error);
                 } finally {
                     btn.disabled = false;
                     btn.style.opacity = originalStyle.opacity;
@@ -294,6 +305,7 @@ export function injectProjectExporter(downloads: DownloadServices): PlatformDisp
             } else {
                 clickTimer = setTimeout(() => {
                     clickCount = 0;
+                    clickTimer = null;
                 }, 600);
             }
         })();
@@ -312,6 +324,10 @@ export function injectProjectExporter(downloads: DownloadServices): PlatformDisp
     buttonContainer.appendChild(btn);
 
     return () => {
+        if (clickTimer) {
+            clearTimeout(clickTimer);
+            clickTimer = null;
+        }
         unsubscribeLang();
         btn.remove();
     };
@@ -702,7 +718,7 @@ ${EXPORT_ICON_SHIM_CSS}
                         ${pData.clientTitle ? `<div class="info-item"><span class="info-label">${t('export.client_type')}</span><span class="info-value">${escapeHtml(pData.clientTitle)}</span></div>` : ''}
                         <div class="info-item"><span class="info-label">${t('export.open_projects')}</span><span class="info-value">${escapeHtmlValue(pData.openProjects, '0')}</span></div>
                         <div class="info-item"><span class="info-label">${t('export.active_projects')}</span><span class="info-value">${escapeHtmlValue(pData.underwayProjects, '0')}</span></div>
-                        <div class="info-item"><span class="info-label">${t('content.mostaql.monitored')}</span><span class="info-value">${escapeHtmlValue(pData.ongoingCommunications, '0')}</span></div>
+                        <div class="info-item"><span class="info-label">${t('export.ongoing_communications')}</span><span class="info-value">${escapeHtmlValue(pData.ongoingCommunications ?? pData.communications, '0')}</span></div>
                     </div>
                 </div>
             </section>

@@ -80,4 +80,27 @@ describe('dashboard tracked projects panel', () => {
             url: 'https://khamsat.com/community/requests/777',
         });
     });
+
+    it('keeps unsafe project URLs inert and does not render autofill buttons for them', () => {
+        const document = installTestDom('<section id="recentProjectsList"></section>');
+        const panel = createTrackedProjectsPanel(document, {
+            proposalRepository: {
+                getQuickTemplate: vi.fn(async () => ''),
+                queueAutofill: vi.fn(async () => undefined),
+            },
+        });
+
+        panel.render([
+            {
+                id: 'xss',
+                platformId: 'mostaql',
+                title: 'Unsafe Project',
+                url: 'javascript:alert(1)',
+            },
+        ]);
+
+        const titleLink = document.querySelector<HTMLAnchorElement>('.mj-project-title a');
+        expect(titleLink?.getAttribute('href')).toBeNull();
+        expect(document.querySelector('.btn-apply-autofill')).toBeNull();
+    });
 });

@@ -1,5 +1,9 @@
 import type { JobRecord } from '../../entities/job/model';
-import { inferSupportedPlatformIdFromUrl, isPlatformId } from '../../platforms/platform-ids';
+import {
+    inferSupportedPlatformIdFromUrl,
+    isPlatformId,
+    normalizeSupportedPlatformUrl,
+} from '../../platforms/platform-ids';
 
 function normalizeScalarText(value: unknown): string {
     if (typeof value === 'string') {
@@ -21,25 +25,27 @@ export function normalizeJobRecord(value: unknown): JobRecord | null {
     const record = value as Record<string, unknown>;
     const id = normalizeScalarText(record.id);
     const title = normalizeScalarText(record.title);
-    const url = normalizeScalarText(record.url);
+    const safeUrl = normalizeSupportedPlatformUrl(normalizeScalarText(record.url));
 
-    if (!id || !title || !url) {
+    if (!id || !title || !safeUrl) {
         return null;
     }
 
-    const platformId = isPlatformId(record.platformId)
-        ? record.platformId
-        : inferSupportedPlatformIdFromUrl(url);
+    const urlPlatformId = inferSupportedPlatformIdFromUrl(safeUrl);
 
-    if (!platformId) {
+    if (!urlPlatformId) {
+        return null;
+    }
+
+    if (isPlatformId(record.platformId) && record.platformId !== urlPlatformId) {
         return null;
     }
 
     return {
         id,
         title,
-        url,
-        platformId,
+        url: safeUrl,
+        platformId: urlPlatformId,
         budget: typeof record.budget === 'string' ? record.budget : undefined,
         description: typeof record.description === 'string' ? record.description : undefined,
         duration: typeof record.duration === 'string' ? record.duration : undefined,

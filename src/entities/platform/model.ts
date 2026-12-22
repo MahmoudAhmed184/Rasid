@@ -29,13 +29,61 @@ export function isPlatformId(value: unknown): value is PlatformId {
     return typeof value === 'string' && PLATFORM_IDS.includes(value as PlatformId);
 }
 
-export function inferSupportedPlatformIdFromUrl(url: string | undefined): PlatformId | null {
-    if (!url) {
+export function normalizeSupportedPlatformUrl(url: string | undefined): string | null {
+    if (typeof url !== 'string') {
+        return null;
+    }
+
+    const trimmed = url.trim();
+
+    if (!trimmed) {
         return null;
     }
 
     try {
-        const hostname = new URL(url).hostname.toLowerCase();
+        const parsed = new URL(trimmed);
+
+        if (parsed.protocol !== 'https:') {
+            return null;
+        }
+
+        const hostname = parsed.hostname.toLowerCase();
+        const isSupported = PLATFORM_IDS.some((platformId) =>
+            isAllowedPlatformHostname(hostname, PLATFORM_HOSTS[platformId])
+        );
+
+        if (!isSupported) {
+            return null;
+        }
+
+        parsed.username = '';
+        parsed.password = '';
+        parsed.hash = '';
+        return parsed.href;
+    } catch {
+        return null;
+    }
+}
+
+export function inferSupportedPlatformIdFromUrl(url: string | undefined): PlatformId | null {
+    if (typeof url !== 'string') {
+        return null;
+    }
+
+    const trimmed = url.trim();
+
+    if (!trimmed) {
+        return null;
+    }
+
+    try {
+        const parsed = new URL(trimmed);
+
+        if (parsed.protocol !== 'https:') {
+            return null;
+        }
+
+        const hostname = parsed.hostname.toLowerCase();
 
         for (const platformId of PLATFORM_IDS) {
             if (isAllowedPlatformHostname(hostname, PLATFORM_HOSTS[platformId])) {

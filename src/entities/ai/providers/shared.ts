@@ -184,7 +184,7 @@ function collectTextParts(value: unknown): string[] {
     }
 
     const directKeys = ['text', 'output_text', 'content'];
-    const nestedKeys = ['content', 'parts', 'output', 'messages'];
+    const nestedKeys = ['content', 'parts', 'output', 'message', 'messages'];
     const segments: string[] = [];
 
     for (const key of directKeys) {
@@ -196,7 +196,7 @@ function collectTextParts(value: unknown): string[] {
 
     for (const key of nestedKeys) {
         const candidate = value[key];
-        if (Array.isArray(candidate)) {
+        if (Array.isArray(candidate) || isObject(candidate)) {
             segments.push(...collectTextParts(candidate));
         }
     }
@@ -223,7 +223,11 @@ export function extractOpenAiOutput(payload: unknown): string {
 }
 
 export function extractGeminiOutput(payload: unknown): string {
-    if (!isObject(payload) || !Array.isArray(payload.candidates)) {
+    if (
+        !isObject(payload) ||
+        !Array.isArray(payload.candidates) ||
+        payload.candidates.length === 0
+    ) {
         const blockReason =
             isObject(payload) && isObject(payload.promptFeedback)
                 ? payload.promptFeedback.blockReason

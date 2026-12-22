@@ -94,4 +94,36 @@ describe('tracking storage', () => {
             },
         });
     });
+
+    it('strips tracked projects with unsafe or unsupported URLs', () => {
+        const projects = normalizeTrackedProjects({
+            'mostaql:xss': {
+                id: 'xss',
+                platformId: 'mostaql',
+                title: 'XSS',
+                url: 'javascript:alert(1)',
+            },
+            'mostaql:http': {
+                id: 'http',
+                platformId: 'mostaql',
+                title: 'HTTP',
+                url: 'http://mostaql.com/project/1',
+            },
+            'mostaql:evil': {
+                id: 'evil',
+                platformId: 'mostaql',
+                title: 'Evil',
+                url: 'https://evil.example/project/1',
+            },
+            'mostaql:safe': {
+                id: 'safe',
+                platformId: 'mostaql',
+                title: 'Safe',
+                url: 'https://mostaql.com/project/42#section',
+            },
+        });
+
+        expect(Object.keys(projects)).toEqual(['mostaql:safe']);
+        expect(projects['mostaql:safe']?.url).toBe('https://mostaql.com/project/42');
+    });
 });

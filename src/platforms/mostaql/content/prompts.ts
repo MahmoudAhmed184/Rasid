@@ -34,10 +34,12 @@ export function loadPrompts(services: PromptServices, callback: PromptListCallba
 export function savePrompt(
     services: PromptServices,
     promptData: PromptDraft,
-    callback?: PromptSavedCallback
+    callback?: PromptSavedCallback,
+    onError?: (error: unknown) => void
 ): void {
     if (!isContextValid()) {
         console.warn('Mostaql Ext: Extension context invalidated. Please refresh the page.');
+        onError?.(new Error('Extension context invalidated.'));
         return;
     }
     (async () => {
@@ -52,6 +54,7 @@ export function savePrompt(
         }
     })().catch((error) => {
         console.error('Error saving prompt:', error);
+        onError?.(error);
     });
 }
 
@@ -112,8 +115,9 @@ export function createPromptModal(
     const btnContainer = document.createElement('div');
     btnContainer.className = 'mostaql-modal-actions';
 
+    const defaultSaveLabel = existingPrompt ? 'حفظ التعديلات' : 'حفظ القالب';
     const saveBtn = document.createElement('button');
-    saveBtn.textContent = existingPrompt ? 'حفظ التعديلات' : 'حفظ القالب';
+    saveBtn.textContent = defaultSaveLabel;
     saveBtn.className = 'btn-modal-primary';
     saveBtn.addEventListener('click', () => {
         const t = titleInput.value.trim();
@@ -127,12 +131,20 @@ export function createPromptModal(
                 promptData.id = existingPrompt.id;
             }
 
-            savePrompt(services, promptData, (savedId) => {
-                document.body.removeChild(modalOverlay);
-                if (onSave) {
-                    onSave(savedId);
+            savePrompt(
+                services,
+                promptData,
+                (savedId) => {
+                    document.body.removeChild(modalOverlay);
+                    if (onSave) {
+                        onSave(savedId);
+                    }
+                },
+                () => {
+                    saveBtn.disabled = false;
+                    saveBtn.textContent = defaultSaveLabel;
                 }
-            });
+            );
         } else {
             alert('يرجى ملء جميع الحقول');
         }

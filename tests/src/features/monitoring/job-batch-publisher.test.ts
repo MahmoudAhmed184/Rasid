@@ -122,4 +122,34 @@ describe('job batch publisher', () => {
         expect(notifyJobs).toHaveBeenCalledWith(multiJobs);
         expect(playNotificationSound).toHaveBeenCalledOnce();
     });
+
+    it('still publishes notifications when notification sound playback fails', async () => {
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const notifyJobs = vi.fn(async () => ['id-1']);
+        const playNotificationSound = vi.fn(async () => {
+            throw new Error('audio blocked');
+        });
+
+        try {
+            const result = await publishJobBatch({
+                source: 'polling',
+                jobs,
+                totalChecked: 1,
+                settings: { ...DEFAULT_SETTINGS, sound: true },
+                notificationsEnabled: true,
+                notifyJobs,
+                playNotificationSound,
+            });
+
+            expect(result).toMatchObject({
+                kind: 'published',
+                newJobs: 1,
+                notificationsSent: true,
+            });
+            expect(notifyJobs).toHaveBeenCalledOnce();
+            expect(warnSpy).toHaveBeenCalled();
+        } finally {
+            warnSpy.mockRestore();
+        }
+    });
 });

@@ -242,6 +242,7 @@ export function normalizeRuntime(value: unknown): RuntimeState {
         return {
             ...DEFAULT_RUNTIME_STATE,
             signalr: { ...DEFAULT_RUNTIME_STATE.signalr },
+            lastMonitoringErrors: {},
         };
     }
 

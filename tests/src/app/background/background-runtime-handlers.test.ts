@@ -824,4 +824,82 @@ describe('background runtime handlers', () => {
 
         expect(executeScript).toHaveBeenCalledTimes(1);
     });
+
+    it('reboots SignalR without overwriting interval when updateAlarm omits interval', async () => {
+        const deps = createDeps();
+        const handlers = createBackgroundRuntimeHandlers(deps as never);
+
+        await expect(handlers.updateAlarm({ action: 'updateAlarm' })).resolves.toEqual({
+            success: true,
+        });
+        expect(deps.storage.updateSettings).not.toHaveBeenCalled();
+        expect(deps.signalr.bootstrap).toHaveBeenCalledWith('settings-updated');
+    });
+
+    it('tracks final redirected host URL after ChatGPT tab finishes loading', async () => {
+        spyOn(fakeBrowser.permissions, 'contains').mockResolvedValue(true);
+        spyOn(fakeBrowser.permissions, 'request').mockResolvedValue(true);
+        spyOn(fakeBrowser.tabs, 'query').mockResolvedValue([]);
+        spyOn(fakeBrowser.tabs, 'create').mockResolvedValue({
+            id: 101,
+            status: 'loading',
+            url: 'https://chat.openai.com/',
+        } as Browser.tabs.Tab);
+        spyOn(fakeBrowser.tabs, 'get').mockResolvedValue({
+            id: 101,
+            status: 'complete',
+            url: 'https://chatgpt.com/',
+        } as Browser.tabs.Tab);
+        spyOn(fakeBrowser.scripting, 'executeScript').mockResolvedValue([]);
+        const deps = createDeps();
+        const handlers = createBackgroundRuntimeHandlers(deps as never);
+
+        const result = await handlers.openChatBridgePrompt({
+            action: 'openChatBridgePrompt',
+            prompt: 'Redirected prompt',
+            chatUrl: 'https://chat.openai.com/',
+        });
+
+        expect(result).toEqual({
+            success: true,
+            tabId: 101,
+            tabStatus: 'created',
+            injected: true,
+        });
+        expect(deps.proposalRepository.setPendingBridgePrompt).toHaveBeenCalledWith(
+            'Redirected prompt',
+            'https://chatgpt.com/'
+        );
+    });
+
+    it('does not adopt an alternate-host tab when permission is only granted for the primary host', async () => {
+        spyOn(fakeBrowser.permissions, 'contains').mockImplementation(
+            async (query: { origins?: string[] }) => query.origins?.[0] === 'https://chatgpt.com/*'
+        );
+        const querySpy = spyOn(fakeBrowser.tabs, 'query').mockResolvedValue([]);
+        const createSpy = spyOn(fakeBrowser.tabs, 'create').mockResolvedValue({
+            id: 102,
+            status: 'complete',
+            url: 'https://chatgpt.com/',
+        } as Browser.tabs.Tab);
+        spyOn(fakeBrowser.scripting, 'executeScript').mockResolvedValue([]);
+        const deps = createDeps();
+        const handlers = createBackgroundRuntimeHandlers(deps as never);
+
+        const result = await handlers.openChatBridgePrompt({
+            action: 'openChatBridgePrompt',
+            prompt: 'Primary host only',
+            chatUrl: 'https://chatgpt.com/',
+        });
+
+        expect(result).toEqual({
+            success: true,
+            tabId: 102,
+            tabStatus: 'created',
+            injected: true,
+        });
+        expect(querySpy).toHaveBeenCalledTimes(1);
+        expect(querySpy).toHaveBeenCalledWith({ url: 'https://chatgpt.com/*' });
+        expect(createSpy).toHaveBeenCalledOnce();
+    });
 });

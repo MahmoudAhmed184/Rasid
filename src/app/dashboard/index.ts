@@ -30,17 +30,31 @@ interface DashboardDependencies {
     readonly trackingRepository: Pick<TrackingRepository, 'list'>;
 }
 
-function getElement<T extends HTMLElement>(id: string) {
-    return document.getElementById(id) as T | null;
+function getElement<T extends HTMLElement>(root: Document, id: string) {
+    return root.getElementById(id) as T | null;
+}
+
+function formatLastCheckTime(value: string | null | undefined): string {
+    if (!value) {
+        return '-';
+    }
+
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) {
+        return '-';
+    }
+
+    return formatTime(parsed) || '-';
 }
 
 function updateOverviewStats(
+    root: Document,
     stats: { readonly todayCount?: number; readonly lastCheck?: string | null },
     trackedCount: number
 ) {
-    const todayEl = getElement<HTMLElement>('stat-today');
-    const totalEl = getElement<HTMLElement>('stat-total');
-    const lastTimeEl = getElement<HTMLElement>('stat-last-time');
+    const todayEl = getElement<HTMLElement>(root, 'stat-today');
+    const totalEl = getElement<HTMLElement>(root, 'stat-total');
+    const lastTimeEl = getElement<HTMLElement>(root, 'stat-last-time');
 
     if (todayEl) {
         const todayCount = Number.parseInt(String(stats.todayCount ?? 0), 10);
@@ -52,7 +66,7 @@ function updateOverviewStats(
     }
 
     if (lastTimeEl) {
-        lastTimeEl.textContent = stats.lastCheck ? formatTime(new Date(stats.lastCheck)) : '-';
+        lastTimeEl.textContent = formatLastCheckTime(stats.lastCheck);
     }
 }
 
@@ -99,23 +113,25 @@ function createDashboardApp(root: Document, deps: DashboardDependencies) {
             deps.promptRepository.list(),
         ]);
 
-        const activeLang: AppLanguage =
-            settings.language ||
-            (deps.settingsRepository.getLanguage
-                ? await deps.settingsRepository.getLanguage()
-                : getLanguage());
+        const activeLang: AppLanguage = deps.settingsRepository.getLanguage
+            ? await deps.settingsRepository.getLanguage()
+            : settings.language || getLanguage();
         setLanguage(activeLang);
         applyDashboardTranslations(root, activeLang);
 
-        const visibleTrackedProjects = trackedProjects.sort((left, right) =>
+        const visibleTrackedProjects = [...trackedProjects].sort((left, right) =>
             String(right.lastChecked ?? '').localeCompare(String(left.lastChecked ?? ''))
         );
 
-        updateOverviewStats(overview.stats, visibleTrackedProjects.length);
+        updateOverviewStats(root, overview.stats, visibleTrackedProjects.length);
         trackedProjectsPanel.render(visibleTrackedProjects);
-        settingsForm.apply(settings);
+        settingsForm.apply(
+            settings.language && settings.language !== activeLang
+                ? { ...settings, language: activeLang }
+                : settings
+        );
 
-        const proposalTemplateEl = getElement<HTMLTextAreaElement>('proposalTemplate');
+        const proposalTemplateEl = getElement<HTMLTextAreaElement>(root, 'proposalTemplate');
         if (proposalTemplateEl) {
             proposalTemplateEl.value = proposalTemplate;
         }
@@ -142,7 +158,7 @@ function createDashboardApp(root: Document, deps: DashboardDependencies) {
                 const currentSettings = await deps.settingsRepository.get();
                 settingsForm.apply({ ...currentSettings, language: nextLang });
                 await Promise.all([loadData(), connectionPanel.load()]);
-                void bidTracker.refresh();
+                void bidTracker.refreshIfLoaded();
             })();
         });
 

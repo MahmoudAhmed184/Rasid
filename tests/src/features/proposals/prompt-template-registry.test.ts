@@ -29,4 +29,23 @@ describe('prompt template rendering', () => {
         expect(rendered.user).toContain('spec.pdf');
         expect(rendered.user).toContain('مرفق 2');
     });
+
+    it('interpolates prompt placeholders case-insensitively', () => {
+        const rendered = renderPromptTemplate(
+            {
+                id: 'upper',
+                name: 'Upper',
+                system: 'System',
+                user: 'Project: {TITLE} / {BUDGET}',
+            },
+            {
+                title: 'Build Extension',
+                description: 'Details',
+                budget: '$300',
+            }
+        );
+
+        expect(rendered.user).toContain('Build Extension');
+        expect(rendered.user).toContain('$300');
+    });
 });

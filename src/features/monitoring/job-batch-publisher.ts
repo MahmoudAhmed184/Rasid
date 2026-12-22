@@ -106,7 +106,11 @@ export async function publishJobBatch(options: {
     if (notificationsSent) {
         const notifyPromise = notifyJobs([...jobs]);
         const soundPromise =
-            settings.sound && playNotificationSound ? playNotificationSound() : Promise.resolve();
+            settings.sound && playNotificationSound
+                ? playNotificationSound().catch((error) => {
+                      console.warn('[monitoring] notification sound failed:', error);
+                  })
+                : Promise.resolve();
         await Promise.all([notifyPromise, soundPromise]);
     }
 

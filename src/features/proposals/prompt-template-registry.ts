@@ -40,7 +40,10 @@ function joinAttachments(attachments: AiRequestContext['attachments']): string {
 }
 
 function interpolate(template: string, values: Record<string, string>): string {
-    return template.replace(/\{([a-z0-9_]+)\}/gi, (_, key: string) => values[key] ?? '');
+    return template.replace(
+        /\{([a-z0-9_]+)\}/gi,
+        (_, key: string) => values[key.toLowerCase()] ?? ''
+    );
 }
 
 function buildPromptVariables(context: AiRequestContext): Record<AiPromptVariable, string> {

@@ -13,7 +13,35 @@ export function parseDurationDays(durationText: string | null | undefined): numb
     const match = text.match(/\d+/);
     const amount = match ? Number.parseInt(match[0], 10) : null;
 
-    if (text.includes('شهر') || text.includes('أشهر') || text.includes('شهور')) {
+    if (
+        text.includes('سنة') ||
+        text.includes('سنتان') ||
+        text.includes('سنتين') ||
+        text.includes('سنوات') ||
+        text.includes('عام') ||
+        text.includes('أعوام') ||
+        text.includes('اعوام')
+    ) {
+        if (amount !== null) {
+            return amount * 365;
+        }
+        if (
+            text.includes('سنتان') ||
+            text.includes('سنتين') ||
+            text.includes('عامان') ||
+            text.includes('عامين')
+        ) {
+            return 730;
+        }
+        return 365;
+    }
+
+    if (
+        text.includes('شهر') ||
+        text.includes('أشهر') ||
+        text.includes('اشهر') ||
+        text.includes('شهور')
+    ) {
         if (amount !== null) {
             return amount * 30;
         }

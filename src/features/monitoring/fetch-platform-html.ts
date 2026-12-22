@@ -31,9 +31,9 @@ function isAbortLikeError(error: unknown): boolean {
     );
 }
 
-function sanitizeFetchError(error: unknown): string {
+function sanitizeFetchError(error: unknown, timeoutMs = MONITORING_FETCH_TIMEOUT_MS): string {
     if (isAbortLikeError(error)) {
-        return `Request timed out after ${MONITORING_FETCH_TIMEOUT_MS}ms.`;
+        return `Request timed out after ${timeoutMs}ms.`;
     }
 
     if (error instanceof TypeError) {
@@ -96,7 +96,8 @@ function createFetchTimeoutSignal(
 
 async function fetchHtml(url: string, options?: FetchHtmlOptions): Promise<HtmlFetchResult> {
     let response: Response;
-    const timeout = createFetchTimeoutSignal(options?.timeoutMs, options?.signal);
+    const effectiveTimeoutMs = options?.timeoutMs ?? MONITORING_FETCH_TIMEOUT_MS;
+    const timeout = createFetchTimeoutSignal(effectiveTimeoutMs, options?.signal);
 
     try {
         response = await fetch(url, {
@@ -116,7 +117,7 @@ async function fetchHtml(url: string, options?: FetchHtmlOptions): Promise<HtmlF
         timeout.cleanup();
         return {
             kind: 'error',
-            reason: sanitizeFetchError(error),
+            reason: sanitizeFetchError(error, effectiveTimeoutMs),
         };
     }
 
@@ -142,7 +143,7 @@ async function fetchHtml(url: string, options?: FetchHtmlOptions): Promise<HtmlF
     } catch (error) {
         return {
             kind: 'error',
-            reason: sanitizeFetchError(error),
+            reason: sanitizeFetchError(error, effectiveTimeoutMs),
         };
     } finally {
         timeout.cleanup();
