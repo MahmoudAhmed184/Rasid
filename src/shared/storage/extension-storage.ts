@@ -143,8 +143,17 @@ export function createExtensionStorage(
 
     let ingestQueue: Promise<void> = Promise.resolve();
 
+    function enqueueIngest<T>(operation: () => Promise<T>): Promise<T> {
+        const run = ingestQueue.then(operation);
+        ingestQueue = run.then(
+            () => undefined,
+            () => undefined
+        );
+        return run;
+    }
+
     async function ingestJobs(jobs: JobRecord[]): Promise<IngestedJobsResult> {
-        const run = ingestQueue.then(async () => {
+        return enqueueIngest(async () => {
             const raw = await client.get([
                 STORAGE_FIELDS.seenJobs,
                 STORAGE_FIELDS.recentJobs,
@@ -161,11 +170,6 @@ export function createExtensionStorage(
             };
             return monitoringStorage.ingestJobs(snapshot, jobs);
         });
-        ingestQueue = run.then(
-            () => undefined,
-            () => undefined
-        );
-        return run;
     }
 
     async function getUnseenJobs(jobs: JobRecord[]): Promise<JobRecord[]> {
@@ -177,15 +181,17 @@ export function createExtensionStorage(
     }
 
     async function rememberJobsWithoutStats(jobs: JobRecord[]): Promise<string[]> {
-        const raw = await client.get(STORAGE_FIELDS.seenJobs);
-        return monitoringStorage.rememberJobsWithoutStats(
-            { seenJobs: normalizeSeenJobs(raw[STORAGE_FIELDS.seenJobs]) },
-            jobs
-        );
+        return enqueueIngest(async () => {
+            const raw = await client.get(STORAGE_FIELDS.seenJobs);
+            return monitoringStorage.rememberJobsWithoutStats(
+                { seenJobs: normalizeSeenJobs(raw[STORAGE_FIELDS.seenJobs]) },
+                jobs
+            );
+        });
     }
 
     async function mergeRecentJobs(jobs: JobRecord[]): Promise<JobRecord[]> {
-        return monitoringStorage.mergeRecentJobs(jobs);
+        return enqueueIngest(() => monitoringStorage.mergeRecentJobs(jobs));
     }
 
     async function touchLastCheck(reason: string): Promise<ExtensionStats> {

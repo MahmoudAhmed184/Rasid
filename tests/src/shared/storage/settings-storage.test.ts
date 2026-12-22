@@ -192,4 +192,27 @@ describe('settings storage normalization', () => {
             'storage set failed'
         );
     });
+
+    it('preserves existing fields when updateSettings receives undefined values and syncs settings.language on setLanguage', async () => {
+        const storage = createMemoryStorage({
+            settings: {
+                ...DEFAULT_SETTINGS,
+                interval: 12,
+                language: 'ar',
+            },
+        });
+        const settingsStorage = createSettingsStorage(storage);
+
+        const updated = await settingsStorage.updateSettings({
+            interval: undefined,
+            systemEnabled: false,
+        });
+        expect(updated.interval).toBe(12);
+        expect(updated.systemEnabled).toBe(false);
+
+        await settingsStorage.setLanguage('en');
+        expect(storage.snapshot().language).toBe('en');
+        expect(storage.snapshot().settings).toMatchObject({ language: 'en' });
+        await expect(settingsStorage.getLanguage()).resolves.toBe('en');
+    });
 });
