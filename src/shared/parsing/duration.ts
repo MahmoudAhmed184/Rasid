@@ -4,80 +4,104 @@ function normalizeNumerals(text: string): string {
         .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 1776));
 }
 
+const YEAR_WORD_PATTERN =
+    /(?:^|[\sو])(?:سنة|سنتان|سنتين|سنوات|عام|عامان|عامين|أعوام|اعوام)(?=$|[\s،,.-])/u;
+const MONTH_WORD_PATTERN = /(?:^|[\sو])(?:شهر|شهران|شهرين|أشهر|اشهر|شهور)(?=$|[\s،,.-])/u;
+const WEEK_WORD_PATTERN =
+    /(?:^|[\sو])(?:أسبوع|اسبوع|أسبوعان|اسبوعان|أسبوعين|اسبوعين|أسابيع|اسابيع)(?=$|[\s،,.-])/u;
+const DAY_WORD_PATTERN = /(?:^|[\sو])(?:يوم|يومان|يومين|أيام|ايام)(?=$|[\s،,.-])/u;
+const SUBDAY_WORD_PATTERN =
+    /(?:^|[\sو])(?:ساعة|ساعتان|ساعتين|ساعات|دقيقة|دقيقتان|دقيقتين|دقائق|ثانية|ثانيتان|ثانيتين|ثوان|ثواني|hours?|hrs?|minutes?|mins?|seconds?|secs?)(?=$|[\s،,.-])/iu;
+
+function parseDurationSegmentDays(segment: string): {
+    readonly matched: boolean;
+    readonly days: number;
+} {
+    const match = segment.match(/\d+/);
+    const amount = match ? Number.parseInt(match[0], 10) : null;
+
+    if (YEAR_WORD_PATTERN.test(segment)) {
+        if (amount !== null) {
+            return { matched: true, days: amount * 365 };
+        }
+        if (/(?:^|[\sو])(?:سنتان|سنتين|عامان|عامين)(?=$|[\s،,.-])/u.test(segment)) {
+            return { matched: true, days: 730 };
+        }
+        return { matched: true, days: 365 };
+    }
+
+    if (MONTH_WORD_PATTERN.test(segment)) {
+        if (amount !== null) {
+            return { matched: true, days: amount * 30 };
+        }
+        if (/(?:^|[\sو])(?:شهران|شهرين)(?=$|[\s،,.-])/u.test(segment)) {
+            return { matched: true, days: 60 };
+        }
+        return { matched: true, days: 30 };
+    }
+
+    if (WEEK_WORD_PATTERN.test(segment)) {
+        if (amount !== null) {
+            return { matched: true, days: amount * 7 };
+        }
+        if (/(?:^|[\sو])(?:أسبوعان|اسبوعان|أسبوعين|اسبوعين)(?=$|[\s،,.-])/u.test(segment)) {
+            return { matched: true, days: 14 };
+        }
+        return { matched: true, days: 7 };
+    }
+
+    if (DAY_WORD_PATTERN.test(segment)) {
+        if (amount !== null) {
+            return { matched: true, days: amount };
+        }
+        if (/(?:^|[\sو])(?:يومان|يومين)(?=$|[\s،,.-])/u.test(segment)) {
+            return { matched: true, days: 2 };
+        }
+        return { matched: true, days: 1 };
+    }
+
+    if (SUBDAY_WORD_PATTERN.test(segment)) {
+        return { matched: true, days: 0 };
+    }
+
+    return { matched: false, days: 0 };
+}
+
 export function parseDurationDays(durationText: string | null | undefined): number {
     if (!durationText) {
         return 0;
     }
 
-    const text = normalizeNumerals(String(durationText)).trim();
-    const match = text.match(/\d+/);
-    const amount = match ? Number.parseInt(match[0], 10) : null;
-
-    if (
-        text.includes('سنة') ||
-        text.includes('سنتان') ||
-        text.includes('سنتين') ||
-        text.includes('سنوات') ||
-        text.includes('عام') ||
-        text.includes('أعوام') ||
-        text.includes('اعوام')
-    ) {
-        if (amount !== null) {
-            return amount * 365;
-        }
-        if (
-            text.includes('سنتان') ||
-            text.includes('سنتين') ||
-            text.includes('عامان') ||
-            text.includes('عامين')
-        ) {
-            return 730;
-        }
-        return 365;
+    const text = normalizeNumerals(String(durationText)).replace(/\s+/g, ' ').trim();
+    if (!text) {
+        return 0;
     }
 
-    if (
-        text.includes('شهر') ||
-        text.includes('أشهر') ||
-        text.includes('اشهر') ||
-        text.includes('شهور')
-    ) {
-        if (amount !== null) {
-            return amount * 30;
+    const segments = text.split(/(?<=\S)\s+و\s*(?=\S)/);
+    let totalDays = 0;
+    let matchedAnyUnit = false;
+
+    for (const rawSegment of segments) {
+        const segment = rawSegment.trim();
+        if (!segment) {
+            continue;
         }
-        if (text.includes('شهران') || text.includes('شهرين')) {
-            return 60;
+
+        const parsed = parseDurationSegmentDays(segment);
+        if (parsed.matched) {
+            matchedAnyUnit = true;
+            totalDays += parsed.days;
         }
-        return 30;
     }
 
-    if (
-        text.includes('أسبوع') ||
-        text.includes('اسبوع') ||
-        text.includes('أسابيع') ||
-        text.includes('اسابيع')
-    ) {
-        if (amount !== null) {
-            return amount * 7;
-        }
-        if (
-            text.includes('أسبوعان') ||
-            text.includes('اسبوعان') ||
-            text.includes('أسبوعين') ||
-            text.includes('اسبوعين')
-        ) {
-            return 14;
-        }
-        return 7;
+    if (matchedAnyUnit) {
+        return totalDays;
     }
 
-    if (amount !== null) {
-        return amount;
+    const fallbackMatch = text.match(/\d+/);
+    if (fallbackMatch) {
+        return Number.parseInt(fallbackMatch[0], 10) || 0;
     }
 
-    if (text.includes('يومان') || text.includes('يومين')) {
-        return 2;
-    }
-
-    return text.includes('يوم واحد') || text.includes('يوم') ? 1 : 0;
+    return 0;
 }

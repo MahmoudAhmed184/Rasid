@@ -386,6 +386,33 @@ export function parseRelativeDurationMs(text: string): number | null {
     return matchedAny ? totalMs : null;
 }
 
+function createValidatedLocalDate(year: number, monthIndex: number, day: number): Date | null {
+    if (
+        !Number.isInteger(year) ||
+        !Number.isInteger(monthIndex) ||
+        !Number.isInteger(day) ||
+        year < 1000 ||
+        year > 9999 ||
+        monthIndex < 0 ||
+        monthIndex > 11 ||
+        day < 1 ||
+        day > 31
+    ) {
+        return null;
+    }
+
+    const parsed = new Date(year, monthIndex, day);
+    if (
+        parsed.getFullYear() !== year ||
+        parsed.getMonth() !== monthIndex ||
+        parsed.getDate() !== day
+    ) {
+        return null;
+    }
+
+    return parsed;
+}
+
 export function parseArabicDate(value: string | null | undefined): Date | null {
     if (!value) {
         return null;
@@ -399,7 +426,7 @@ export function parseArabicDate(value: string | null | undefined): Date | null {
     }
 
     const day = Number(parts[0]);
-    if (!Number.isFinite(day)) {
+    if (!Number.isInteger(day)) {
         return null;
     }
 
@@ -408,8 +435,8 @@ export function parseArabicDate(value: string | null | undefined): Date | null {
         const twoWordMonth = `${parts[1]} ${parts[2]}`;
         const monthIndex = ARABIC_MONTHS[twoWordMonth];
         const year = Number(parts[3]);
-        if (typeof monthIndex !== 'undefined' && Number.isFinite(year)) {
-            return new Date(year, monthIndex, day);
+        if (typeof monthIndex !== 'undefined' && Number.isInteger(year)) {
+            return createValidatedLocalDate(year, monthIndex, day);
         }
     }
 
@@ -417,11 +444,11 @@ export function parseArabicDate(value: string | null | undefined): Date | null {
     const month = ARABIC_MONTHS[parts[1] ?? ''];
     const year = Number(parts[2]);
 
-    if (!Number.isFinite(year) || typeof month === 'undefined') {
+    if (!Number.isInteger(year) || typeof month === 'undefined') {
         return null;
     }
 
-    return new Date(year, month, day);
+    return createValidatedLocalDate(year, month, day);
 }
 
 export function parseJobPostedAt(
@@ -432,7 +459,7 @@ export function parseJobPostedAt(
         return null;
     }
 
-    const trimmed = value.trim();
+    const trimmed = normalizeNumerals(value).trim();
     if (!trimmed) {
         return null;
     }
@@ -451,9 +478,12 @@ export function parseJobPostedAt(
         }
     }
 
-    const timestamp = Date.parse(trimmed);
-    if (Number.isFinite(timestamp)) {
-        return new Date(timestamp);
+    // Guard Date.parse against V8 accepting bare integers (e.g. "5" -> May 1, 2001).
+    if (!/^\d+$/.test(trimmed) && /[-/:,a-zA-Z]/.test(trimmed)) {
+        const timestamp = Date.parse(trimmed);
+        if (Number.isFinite(timestamp)) {
+            return new Date(timestamp);
+        }
     }
 
     const relativeMs = parseRelativeDurationMs(trimmed);
