@@ -1,6 +1,6 @@
 import type { StorageClient } from '../../browser/storage-client';
 import type { PlatformAutofillDraft, PlatformId } from '../../../entities/platform/model';
-import { getAiChatTargetHost } from '../../../entities/ai/chat-url';
+import { getAiChatTargetHost, isAllowedAiChatHost } from '../../../entities/ai/chat-url';
 
 export const PENDING_BRIDGE_PROMPT_STORAGE_KEY = 'pendingChatGptPrompt';
 const PENDING_BRIDGE_PROMPT_TTL_MS = 5 * 60 * 1000;
@@ -24,7 +24,7 @@ export interface PendingBridgePrompt {
     readonly targetHost: string;
 }
 
-function resolveAutofillKey(platformId: PlatformId): string {
+export function getPlatformAutofillStorageKey(platformId: PlatformId): string {
     const storageKey = PLATFORM_AUTOFILL_KEYS[platformId];
 
     if (!storageKey) {
@@ -32,6 +32,10 @@ function resolveAutofillKey(platformId: PlatformId): string {
     }
 
     return storageKey;
+}
+
+function resolveAutofillKey(platformId: PlatformId): string {
+    return getPlatformAutofillStorageKey(platformId);
 }
 
 function cloneAutofillDraft(draft: PlatformAutofillDraft): PlatformAutofillDraft {
@@ -85,7 +89,13 @@ export function normalizePendingBridgePromptRecord(
             ? candidate.targetHost.trim().toLowerCase()
             : getAiChatTargetHost('');
 
-    if (!prompt || !id || !Number.isFinite(createdAt) || !Number.isFinite(expiresAt)) {
+    if (
+        !prompt ||
+        !id ||
+        !Number.isFinite(createdAt) ||
+        !Number.isFinite(expiresAt) ||
+        !isAllowedAiChatHost(targetHost)
+    ) {
         return null;
     }
 
